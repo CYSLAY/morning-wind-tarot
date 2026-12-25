@@ -70,27 +70,20 @@
 .history .calendar-empty img {margin-bottom:12px;opacity:.85}
 .history .calendar-empty p {color:var(--ink)}
 .history .calendar-empty small {font-size:13px;color:var(--sub)}
-.history .record {gap:14px}
-.history .record>div {max-width:100%}
-.history .record h3 {font-size:19px}
-.history .record p {-webkit-line-clamp:2}
-.history .record .glyph {color:var(--sub)}
+.history .record-title {font-size:19px}
 .history .record:focus-visible {outline-offset:-2px}
 @media(min-width:901px) {
   /* Keep the monthly grid in view as the review list grows. */
   .history .log {contain:size;min-height:0}
-  .history .single .record {
-    text-align:center;flex-direction:column;align-items:center;
-    padding:clamp(21px,4.4vh,46px) 0 14px;gap:20px;
-  }
-  .history .single .record img {
-    width:clamp(90px,13vh,136px);border-radius:6.55%/3.5%;
+  .history .single .record {text-align:center;padding:clamp(16px,3vh,32px) 0 14px;gap:18px}
+  .history .single .record-head {flex-direction:column;gap:16px}
+  .history .single .record-head img {
+    width:clamp(74px,11vh,120px);border-radius:6.55%/3.5%;
     box-shadow:0 8px 17px #0002,0 0 48px color-mix(in srgb,var(--gold) 10%,transparent);
   }
-  .history .single .record h3 {font-size:24px;margin:10px auto}
-  .history .single .record h3 span {vertical-align:middle}
-  .history .single .record p {text-align:left;max-width:30ch;margin-inline:auto;width:fit-content}
-  .history .single .record .glyph {display:none}
+  .history .single .record-title {font-size:24px}
+  .history .single .record-title span {vertical-align:middle}
+  .history .single .record-head>.glyph {display:none}
   .history .single .record:after {content:"查看记录  ›";color:var(--gold);font-size:14px;letter-spacing:.06em}
 }
 @media(min-width:901px) and (max-height:799px){
@@ -99,6 +92,9 @@
   .history .monthtop {margin-bottom:4px}
   .history .calendar button {height:calc(var(--cal-card) + 30px)}
   .history .calendar button time {font-size:15px;height:20px}
+  .history .single .record {padding-block:12px 8px;gap:12px}
+  .history .single .record-head {gap:10px}
+  .history .single .record-head img {width:clamp(62px,9vh,72px)}
 }
 @media(max-width:900px){
   .history.index {--cal-card:68px}
@@ -120,6 +116,5 @@
   .history .calendar button {height:calc(var(--cal-card) + 29px);padding:3px 0 4px;border-radius:7px}
   .history .calendar time {height:20px;font-size:14px}
   .history .two {gap:18px}
-  .history .record img {width:46px}
   .history .record-date {font-size:12px}
 }

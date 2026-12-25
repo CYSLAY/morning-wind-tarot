@@ -73,7 +73,7 @@ function status(){
 }
 function conflict(version){
   clash=true;status();
-  const desc=e=>e?`<strong>${card[e.card].title} · ${pos(e.reversed)}</strong><p>${esc(e.events||'事件未填写')}</p><p>${esc(e.reflection||'感悟未填写')}</p>`:'这条记录已被删除。';
+  const desc=e=>e?`<strong>${card[e.card].title} · ${pos(e.reversed)}</strong>${recordNotes(e)}`:'这条记录已被删除。';
   pop('核对两次修改',`<p>另一台设备或页面更新了同一天的日记。请选要保留的版本。</p>
   <div class="compare">已存版本${desc(version)}</div><div class="compare">当前编辑${desc(entry)}</div>
   <div class="actions">${btn('useOther','','采用已存版本','secondary')}${btn('keepMine','','保留当前编辑','primary')}</div>`,'conflict');
@@ -265,9 +265,9 @@ function drawDay(){
     </div></div>
     <div class="flourish" aria-hidden="true"><i></i>✦<i></i></div>
     <div class="writing">
-    <label for="events">${icon('Notebook',22)}${day===today()?'今日事件':'当天事件'}</label>
+    <label for="events">${icon('Notebook',22)}现实事件</label>
     <textarea id="events" name="events" autocomplete="off" maxlength="50000" rows="3" placeholder="写下${day===today()?'今天':'这一天'}让你印象深刻的事…" spellcheck="false"></textarea>
-    <label for="reflection">${icon('Feather',23)}我的感悟</label>
+    <label for="reflection">${icon('Feather',23)}我的解读</label>
     <textarea id="reflection" name="reflection" autocomplete="off" maxlength="50000" rows="2" placeholder="这些事和「${c.title}」的${pos(r)}有什么呼应？" spellcheck="false"></textarea>
     </div><div class="foot">
       <div class="saved" id="status" role="status"></div>
@@ -342,14 +342,28 @@ function libraryPage(){
     <div class="finds">${filterBar(library)}</div><div class="grid" id="grid"></div></section>`;
   grid();
 }
+function recordNotes(entry){
+  const field=(kind,glyph,label,value)=>value.trim()?`
+    <span class="record-field ${kind}">
+      <span class="record-label">${icon(glyph,16)}${label}</span>
+      <span class="record-value">${esc(value.trim())}</span>
+    </span>`:'';
+  const events=field('events','Notebook','现实事件',entry.events);
+  const reading=field('reflection','Feather','我的解读',entry.reflection);
+  return events||reading?`<span class="record-notes">${events}${reading}</span>`:
+    '<span class="record-empty">尚未填写事件和解读</span>';
+}
 function recordList(rows){
   return rows.map(e=>{
     const c=card[e.card];
     return `<button class="record" data-do="date" data-day="${e.date}">
-      ${art(e.card,e.reversed)}<div><span class="record-date">${format(e.date)}　${weekname(e.date)}</span>
-      <h3>${c.title}<span>${pos(e.reversed)}</span></h3>
-      <p>${esc(e.events.trim()||e.reflection.trim()||'尚未补记当天的经历')}</p>
-      ${e.events.trim()&&e.reflection.trim()?`<p>${esc(e.reflection.trim())}</p>`:''}</div>${icon('CaretRight',17)}</button>`;
+      <span class="record-head">${art(e.card,e.reversed)}
+        <span class="record-meta"><span class="record-date">${format(e.date)}　${weekname(e.date)}</span>
+          <span class="record-title">${c.title}<span>${pos(e.reversed)}</span></span>
+        </span>${icon('CaretRight',17)}
+      </span>
+      ${recordNotes(e)}
+    </button>`;
   }).join('');
 }
 function showDetail(id,r){
@@ -359,7 +373,7 @@ function showDetail(id,r){
     <button class="preview" data-do="inspectZoom">${art(id,r,true)}</button>
     <div>${orientation(r)}<h3>${m.tags.map(t=>'<span>'+t+'</span>').join(' ')}</h3><p>${m.hint}</p>
     <p class="question">${icon('Feather',19)}${m.question}</p>
-    ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下感悟','secondary')}</div>
+    ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
     </div><h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}`,'details');
 }
 function zoom(detail=false){
@@ -374,7 +388,7 @@ function historyPage(){
     <div class="two">
       <section id="month" aria-labelledby="visible-month"></section>
       <section class="log" aria-labelledby="timeline-title">
-        ${search(historyQuery,'搜牌名、事件或感悟','findText')}
+        ${search(historyQuery,'搜牌名、事件或解读','findText')}
         <div id="timeline"></div>
       </section>
     </div>
@@ -439,7 +453,7 @@ function settings(){
     ${btn('light','Sun','晨光','','',`aria-pressed="${!dark}"`)}${btn('dark','Moon','星夜','','',`aria-pressed="${dark}"`)}</div>
     <h3>我的记录</h3><p>共 ${savedDays().length} 天。${storage}</p>
     <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
-    <p class="muted">导出文件包含全部事件和感悟，请妥善保管。</p>`,'settings');
+    <p class="muted">导出文件包含全部事件和解读，请妥善保管。</p>`,'settings');
 }
 function exportDiary(){
   const rows=latest().map(e=>({...e,cardName:card[e.card].title,position:pos(e.reversed)}));
