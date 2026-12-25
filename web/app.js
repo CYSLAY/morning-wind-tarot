@@ -16,8 +16,9 @@ const weekFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 const format = s=>dayFormat.format(dateOf(s));
 const weekname = s=>weekFormat.format(dateOf(s));
 const pos = rev=>rev?'逆位':'正位';
-const art = (id, rev=false, full=false) => `<img src="cards/${full?'':'thumb/'}${id}.webp" class="art${rev?' reverse':''}" width="916" height="1717" ${full?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
-const meaning = (id,rev)=>MEANINGS[id][Number(rev)];
+const art = (id, rev=false, full=false, eager=full) => `<img src="cards/${full?'':'thumb/'}${id}.webp" class="art${rev?' reverse':''}" width="916" height="1717" ${eager?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
+const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
+const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
 const blank = date=>({date,card:null,reversed:false,events:'',reflection:'',rev:0});
 const same = (a,b)=>a && b && ['date','card','reversed','events','reflection'].every(k=>a[k]===b[k]);
 let day=today(), month=day.slice(0,7), view='day', journal={}, entry=blank(day);
@@ -260,7 +261,7 @@ function drawDay(){
   const body=c?`<div class="intro ${id==='M18'?'lunar':''} ${c.title.length>=4?'long':''}">
     <div class="title-row"><h1>${c.title}</h1>${btn('reverse',r?'ArrowDown':'ArrowUp',pos(r),'orientation'+(r?' inverted':''),'切换为'+pos(!r))}</div>
     <div class="english">${c.num} <i>·</i> ${c.en}</div>
-    <div class="reading"><div>${m.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>
+    <div class="reading"><div>${keywords(m)}</div>
       <button data-do="detail">查看牌意${icon('CaretRight',15)}</button>
     </div></div>
     <div class="flourish" aria-hidden="true"><i></i>✦<i></i></div>
@@ -369,18 +370,49 @@ function recordList(rows){
 function showDetail(id,r){
   inspect={id,r};
   const c=card[id], m=meaning(id,r), rows=latest().filter(e=>e.card===id&&e.reversed===r);
-  pop(`${c.title}<small>${c.en}</small>`,`<div class="insight">
-    <button class="preview" data-do="inspectZoom">${art(id,r,true)}</button>
-    <div>${orientation(r)}<h3>${m.tags.map(t=>'<span>'+t+'</span>').join(' ')}</h3><p>${m.hint}</p>
-    <p class="question">${icon('Feather',19)}${m.question}</p>
-    ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
-    </div><h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}`,'details');
+  const title=`${c.title}<small>${c.en}</small>`;
+  if(!m?.symbol||!m.examples?.length){
+    pop(title,`<p>牌意暂时没能载入，请检查网络后重试。</p><div class="actions">${btn('retryMeaning','ArrowsClockwise','重新载入牌意','primary')}</div>`);
+    return;
+  }
+  pop(title,`<div class="detail-body">
+    <div class="insight">
+      <button class="preview" data-do="inspectZoom" aria-label="放大${c.title}${pos(r)}">${art(id,r,false,true)}</button>
+      <div>${orientation(r)}<h3>${keywords(m)}</h3><p>${esc(m.hint)}</p></div>
+    </div>
+    <section class="symbols"><h3>${icon('Sparkle',18)}牌面象征</h3><p>${esc(m.symbol)}</p></section>
+    <section class="examples"><h3>${icon('Notebook',18)}生活中的例子</h3>
+      <ul>${m.examples.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
+    </section>
+    <div class="reflect"><p class="question">${icon('Feather',19)}${esc(m.question)}</p>
+      ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
+    <h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}
+  </div>`,'details');
+}
+function retryMeaning(button){
+  button.disabled=true;
+  const script=document.createElement('script');
+  const url=new URL($('script[src^="meanings.js"]').src);
+  url.searchParams.set('retry',Date.now());
+  script.src=url.href;
+  script.onload=script.onerror=()=>{
+    script.remove();
+    if($('.reading>div'))$('.reading>div').innerHTML=keywords(meaning(entry.card,entry.reversed));
+    if(button.isConnected)showDetail(inspect.id,inspect.r);
+  };
+  document.head.append(script);
 }
 function zoom(detail=false){
   const id=detail?inspect.id:entry.card;
   zoomReversed=detail?inspect.r:entry.reversed;
-  pop(card[id].title+' · '+pos(zoomReversed),`<button data-do="turnZoom" class="zoom-image" aria-label="旋转预览">${art(id,zoomReversed,true)}</button><div class="zoom-foot">${btn('turnZoom','ArrowClockwise','旋转预览')}</div>`,'zoom');
+  pop(card[id].title+' · '+pos(zoomReversed),`<button data-do="turnZoom" class="zoom-image" aria-label="旋转预览">${art(id,zoomReversed,false,true)}</button><div class="zoom-foot">${btn('turnZoom','ArrowClockwise','旋转预览')}</div>`,'zoom');
   modal.dataset.back=detail?'yes':'no';
+  // Keep the already loaded thumbnail until the larger file can be displayed.
+  const preview=$('.zoom-image img',modal),full=new Image();
+  full.src='cards/'+id+'.webp';
+  full.decode().then(()=>{if(preview.isConnected)preview.src=full.src},()=>{
+    if(preview.isConnected)memo('原图未能载入，当前显示缩略图。');
+  });
 }
 function historyPage(){
   app.innerHTML=`<section class="paper index history" aria-labelledby="history-title">
@@ -526,6 +558,7 @@ async function act(b){
       entry.card=picker.id;entry.reversed=picker.rev;changed(false);close();drawDay();
       if(await save())memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
     case 'detail':showDetail(entry.card,entry.reversed);break;
+    case 'retryMeaning':retryMeaning(b);break;
     case 'info':{
       const named=library.q.match(/正位|逆位/);
       const last=latest().find(e=>e.card===id);

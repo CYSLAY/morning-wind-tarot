@@ -28,6 +28,7 @@ jobs:
           test -s web/twin-orbit-stars.webp
           node --check web/app.js
           node --check web/browser-journal.js
+          node tests/check-meanings.cjs
           cards=(web/cards/*.webp)
           test "${#cards[@]}" -eq 78
           for card in "${cards[@]}"; do
