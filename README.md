@@ -2,11 +2,15 @@
 
 记录每天的一张塔罗牌，按日期回顾当天的事件和感悟。支持 78 张牌、正逆位、实体牌录入和随机翻牌。
 
-[电脑预览](docs/desktop.jpg) · [手机预览](docs/mobile.jpg)
+[打开晨风塔罗](https://cyslay.github.io/morning-wind-tarot/) · [电脑预览](docs/desktop.jpg) · [手机预览](docs/mobile.jpg)
 
 ![晨风塔罗抽牌界面](docs/desktop.jpg)
 
-## 运行方式
+## 网页版
+
+在电脑或手机上打开[在线日记](https://cyslay.github.io/morning-wind-tarot/)，无需安装。每个浏览器都有独立的日记。记录保存在当前浏览器的 IndexedDB 中，不会上传到仓库，也不跨设备同步。清除浏览器数据前请先在「设置」导出日记。请避免使用无痕模式。
+
+## 本机版
 
 下载或克隆仓库后，在 Mac 上双击 `启动晨风.command`。也可以在项目目录运行 `python3 -B server.py --open`，再打开[本机日记](http://127.0.0.1:47281/)。请保持终端窗口运行。需要 Python 3.9 或更高版本，运行时无需安装其他依赖。
 
@@ -27,11 +31,7 @@
 
 手机连接默认关闭，开启后仅在本机网卡的同一小段局域网内提供 HTTP 访问。配对链接相当于日记读写权限，请勿转发或在公共网络开启。关闭手机连接或重启服务会撤销旧链接。电脑休眠、断网或关闭服务时手机无法保存。
 
-## GitHub Pages 模式
-
-如需静态托管，可将 `web/` 的内容部署到 GitHub Pages。在 `*.github.io` 域名下，日记保存在当前浏览器的 IndexedDB 中，页面不会将日记内容发给 GitHub。此模式不读取本机服务中的记录，也不跨浏览器或设备同步。请避免使用无痕模式，清除浏览器数据前先在「设置」导出日记。
-
-## 保存和备份
+## 本机版保存和备份
 
 - 本机日记位于隐藏目录 `.journal/journal.sqlite3`。服务从此文件读取真实记录。迁移时先停止服务，再单独备份整个 `.journal` 目录。只复制网页或代码不会带走日记。
 - 右上角「设置」可切换星夜和晨光纸张配色、导出当前日记的 JSON。文件含个人文字，请妥善保管。保留数据库文件可完整恢复版本历史。
@@ -39,5 +39,7 @@
 - 停止本地服务可在对应的终端窗口按 Control + C。运行需要 Python 3.9 或更高版本，无须额外安装 Python 包。开发测试使用 `python3 -B -m unittest discover -s tests`，测试不会写入日记。
 
 ## 资源
+
+主分支的 `web/` 目录更新后，[发布工作流](.github/workflows/pages.yml)会检查网页和牌组，再将该目录发布到 GitHub Pages。网页版和本机版分别保存记录。
 
 网页已包含 78 张完整牌面和缩略图。若另有原始牌组压缩包，可用 Node、sharp 和 jszip 运行 `node tools/build-deck.cjs /path/to/deck.zip` 重新制作网页牌库。图标使用 Phosphor Icons，二维码使用本地打包的 qrcode-generator 2.0.4。复制页面时请一并保留许可信息。
