@@ -9,7 +9,7 @@ const sharp = require('sharp');
 
 const root = path.resolve(__dirname, '..');
 const archive = process.argv[2] || path.join(root,
-  '牌面样稿/晨风/九张局部精修-v2.2/晨风塔罗-全套78张-九张精修版.zip');
+  '牌面样稿/晨风/晨风塔罗-星轨版-v3.5/晨风塔罗-星轨版-v3.5-78张PNG.zip');
 const web = path.join(root, 'web');
 const cards = path.join(web, 'cards');
 const two = n => String(n).padStart(2, '0');
@@ -116,10 +116,13 @@ async function main() {
   const zip = await JSZip.loadAsync(await fs.readFile(archive), {checkCRC32:true});
   const deck = catalog();
   assert.equal(new Set(deck.map(c => c.id)).size, 78);
-  assert.equal(zip.file(/\.png$/i).length, deck.length);
+  const images = zip.file(/\.png$/i);
+  assert.equal(images.length, deck.length);
+  const flat = images.every(file => !file.name.includes('/'));
   const groups = ['大阿卡纳', ...suits.map(s => s[1])];
   const jobs = deck.map(({id,title,group}) => {
-    const name = two(groups.indexOf(group)+1)+'-'+group+'/'+id.slice(1)+'-'+title+'.png';
+    const name = flat ? id+'-'+title+'.png'
+      : two(groups.indexOf(group)+1)+'-'+group+'/'+id.slice(1)+'-'+title+'.png';
     const source = zip.file(name);
     assert(source, 'Missing '+name);
     return {id, source};

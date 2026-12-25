@@ -1,6 +1,6 @@
 # 晨风塔罗
 
-记录每天的一张塔罗牌，按日期回顾现实事件和自己的解读。支持 78 张牌、正逆位、实体牌录入和随机翻牌。
+记录每天的一张塔罗牌，按日期回顾现实事件和自己的解读。使用星轨版 v3.5 全套 78 张牌，支持正逆位、实体牌录入和随机翻牌。可以另存每天的多次牌阵记录。
 
 [打开晨风塔罗](https://cyslay.github.io/morning-wind-tarot/) · [电脑预览](docs/desktop.jpg) · [手机预览](docs/mobile.jpg)
 
@@ -26,6 +26,19 @@
 6. 「牌意图鉴」可以切换正逆位，查看关键词、牌意、牌面象征、回顾问题和同一牌位的历次记录。
 7. 「日历回顾」按正逆位显示每日缩略图，点日期可查看或补记，搜索会跨月份查找。回顾时「现实事件」和「我的解读」分行显示，点开可查看全文。
 
+## 牌阵记录
+
+[打开牌阵记录](https://cyslay.github.io/morning-wind-tarot/#spreads)。每个问题单独记录，同一天可记多次。牌阵和每日一牌分别保存。
+
+1. 写下问题，核对时间。默认是当地时间，可以修改。
+2. 点「时间之流」旁的下拉箭头选择牌阵。三牌有时间之流、行动指引和关系牌阵。也可以选五牌十字、七张马蹄或十张凯尔特十字。
+3. 选「随机抽牌」，每点一次卡背只翻一张，同一牌阵不重复。正逆位随机。选「记录实体牌」，点一个位置，搜索牌名并确认正逆位。两种方式可以混用。
+4. 点翻开的牌查看牌意、放大、改正逆位、更换或移除。解读可随时填写。输入和翻牌后自动保存，未抽完的牌阵也可在「历史」里继续。开始另一个问题请点「新建」。
+5. 自建时，点当前牌阵名，再点「自建牌阵」。在 7 × 7 格内按顺序点出 1–15 个位置，再点一次可移除。填写各牌位含义，保存后可复用。编辑或删除模板不会改动之前的记录。
+6. 「设置」中的日记导出包含每日记录、牌阵和自建模板。网页与本机版分开存储。运行中的旧本机服务需要重启以载入新版本。
+
+三牌排列参考 [Labyrinthos](https://labyrinthos.co/blogs/learn-tarot-with-labyrinthos-academy/3-card-tarot-spreads-simple-tarot-spreads-organized-by-layout)，五牌十字和马蹄参考 [Benebell Wen](https://benebellwen.com/wp-content/uploads/2015/01/01e-tarot-spread-practice.pdf#page=6) 和 [Patti Wigington](https://www.learnreligions.com/seven-card-horseshoe-tarot-spread-2562801)。凯尔特十字根据[韦特牌序](https://unesacra.com/en/read/esotericism/the-pictorial-key-to-the-tarot/part-3-7-an-ancient-celtic-method-of-divination/)改编。为便于触屏选牌，中心两张并排展示，左侧为过去，右侧为近期发展，省略额外的指示牌。
+
 ## 在手机上连接本机服务
 
 电脑和手机连接同一个可信 Wi-Fi，电脑页面右上角点「连接手机」，再点「开启手机连接」，用手机相机扫码。两端使用同一份日记。在另一端切回页面或等待约十秒可以看到新内容。两端同时修改同一天时会出现版本选择。
@@ -37,7 +50,7 @@
 - 本机日记位于隐藏目录 `.journal/journal.sqlite3`。服务从此文件读取真实记录。迁移时先停止服务，再单独备份整个 `.journal` 目录。只复制网页或代码不会带走日记。
 - 右上角「设置」可切换星夜和晨光纸张配色、导出当前日记的 JSON。文件含个人文字，请妥善保管。保留数据库文件可完整恢复版本历史。
 - 删除需二次确认，会移除日历中的记录，数据库仍保留历史修订。旧版本不显示于日历和导出文件。
-- 停止本地服务可在对应的终端窗口按 Control + C。运行需要 Python 3.9 或更高版本，无须额外安装 Python 包。开发测试使用 `python3 -B -m unittest discover -s tests`，测试不会写入日记。
+- 停止本地服务可在对应的终端窗口按 Control + C。运行需要 Python 3.9 或更高版本，无须额外安装 Python 包。开发测试使用 `python3 -B -m unittest discover -s tests`，测试不会写入日记。安装 Playwright 和 Chromium 后，可运行 `node tests/check-spreads.cjs` 验证网页版。浏览器测试使用临时数据和本地静态文件。
 
 ## 资源
 

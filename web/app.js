@@ -16,7 +16,8 @@ const weekFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 const format = s=>dayFormat.format(dateOf(s));
 const weekname = s=>weekFormat.format(dateOf(s));
 const pos = rev=>rev?'逆位':'正位';
-const art = (id, rev=false, full=false, eager=full) => `<img src="cards/${full?'':'thumb/'}${id}.webp" class="art${rev?' reverse':''}" width="916" height="1717" ${eager?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
+const cardUrl = (id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=3.5`;
+const art = (id, rev=false, full=false, eager=full) => `<img src="${cardUrl(id,full)}" class="art${rev?' reverse':''}" width="916" height="1717" ${eager?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
 const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
 const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
 const blank = date=>({date,card:null,reversed:false,events:'',reflection:'',rev:0});
@@ -132,21 +133,21 @@ function pop(title,body,cls='',focus){
   if(focus)$(focus,modal)?.focus({preventScroll:true});
 }
 function bar(){
-  $('#nav').innerHTML=[['day','NotePencil','每日记录'],['history','CalendarDots','日历回顾'],['library','Cards','牌意图鉴']].map(([id,name,label])=>btn(id,name,label,'','',view===id?'aria-current="page"':'')).join('');
+  $('#nav').innerHTML=[['day','NotePencil','每日记录'],['spreads','CardsThree','牌阵记录'],['history','CalendarDots','日历回顾'],['library','Cards','牌意图鉴']].map(([id,name,label])=>btn(id,name,label,'','',view===id?'aria-current="page"':'')).join('');
   $('#tools').innerHTML=(local?btn('phone','DeviceMobile','<span>连接手机</span>','pair','连接手机'):'')+btn('settings','GearSix','','round','设置');
-  document.title='晨风塔罗 · '+({day:'每日记录',history:'日历回顾',library:'牌意图鉴'})[view];
+  document.title='晨风塔罗 · '+({day:'每日记录',spreads:'牌阵记录',history:'日历回顾',library:'牌意图鉴'})[view];
 }
 function datebar(){
   return `<div class="datebar">${btn('history','CalendarBlank',`<time datetime="${day}">${format(day)}</time><span>${weekname(day)}</span>`,'date','按日期查看')}
     <div class="pager">${btn('prev','CaretLeft','','round','前一天')}${btn('today','','今天','today','回到今天')}${btn('next','CaretRight','','round','后一天',day>=today()?'disabled':'')}</div></div>`;
 }
-// Sample one of 156 equiprobable outcomes without modulo bias.
-function drawFromDeck(){
-  const count=deck.length*2,range=0x100000000;
+// Sample a remaining card and orientation without modulo bias.
+function drawFromDeck(pool=deck){
+  const count=pool.length*2,range=0x100000000;
   const value=new Uint32Array(1);
   do { crypto.getRandomValues(value) } while (value[0]>=range-range%count);
   const i=value[0]%count;
-  return {card:deck[Math.floor(i/2)].id,reversed:!!(i%2)};
+  return {card:pool[Math.floor(i/2)].id,reversed:!!(i%2)};
 }
 let turning=false;
 function faceDown(){
@@ -180,7 +181,7 @@ async function turnCard(button,choice){
   // Keep a visible face through the turn even on a slower phone connection.
   if(!await Promise.race([decoded,timeout(400)])){
     const preview=img.cloneNode();
-    preview.src='cards/thumb/'+choice.card+'.webp';
+    preview.src=cardUrl(choice.card);
     const small=preview.decode().then(()=>true,()=>false);
     await Promise.race([decoded.then(ok=>ok||small),small.then(ok=>ok||decoded),timeout(1400)]);
     if((!img.complete||!img.naturalWidth)&&preview.complete&&preview.naturalWidth){
@@ -285,6 +286,7 @@ function drawDay(){
 }
 async function go(where,date=day){
   if(turning||!(await flush())||turning)return;
+  if(view==='spreads'&&!await Spreads.flush())return;
   if(date>today())return;
   const changedDay=day!==date;
   if(changedDay){day=date;loadEntry()}
@@ -298,6 +300,7 @@ function render(){
   bar();
   if(view==='day')drawDay();
   else if(view==='history')historyPage();
+  else if(view==='spreads')Spreads.render();
   else libraryPage();
 }
 function search(text,ph,id){
@@ -315,7 +318,8 @@ function findCards({q,group}){
   return list;
 }
 function grid(picking=false){
-  const f=picking?picker:library;const cards=findCards(f);
+  const f=picking?picker:library;
+  const cards=findCards(f).filter(c=>!picking||!f.excluded?.has(c.id));
   if(picking){
     if(!cards.some(c=>c.id===picker.id))picker.id=null;
     if(f.q.trim()&&cards.length===1)picker.id=cards[0].id;
@@ -333,9 +337,9 @@ function pickFoot(){
   const c=card[picker.id];
   $('.pick-foot').innerHTML=`<strong>${c?c.title:'请选择一张牌'}</strong>${orientation(picker.rev)}${btn('confirm','',c?'记录'+c.title:'确认记录','primary','',!c?'disabled':'')}`;
 }
-function choose(id=null,r=false){
-  picker={id:id||entry.card,rev:id?r:entry.reversed,q:'',group:'全部'};
-  pop('选择牌面',`<div class="finds">${filterBar(picker)}</div><div class="grid" id="grid"></div><div class="pick-foot"></div>`,'picker',matchMedia('(pointer: fine)').matches?'#findCard':null);
+function choose(id=null,r=false,slot=null){
+  picker={id:slot?id:id||entry.card,rev:(slot||id)?r:entry.reversed,q:'',group:'全部',...slot};
+  pop(slot?'选牌 · '+esc(slot.label):'选择牌面',`<div class="finds">${filterBar(picker)}</div><div class="grid" id="grid"></div><div class="pick-foot"></div>`,'picker',matchMedia('(pointer: fine)').matches?'#findCard':null);
   grid(true);
 }
 function libraryPage(){
@@ -370,7 +374,7 @@ function recordList(rows){
 function showDetail(id,r){
   inspect={id,r};
   const c=card[id], m=meaning(id,r), rows=latest().filter(e=>e.card===id&&e.reversed===r);
-  const title=`${c.title}<small>${c.en}</small>`;
+  const title=`${c.title}<small>${view==='spreads'?Spreads.positionTitle():c.en}</small>`;
   if(!m?.symbol){
     pop(title,`<p>牌意暂时没能载入，请检查网络后重试。</p><div class="actions">${btn('retryMeaning','ArrowsClockwise','重新载入牌意','primary')}</div>`);
     return;
@@ -382,7 +386,7 @@ function showDetail(id,r){
     </div>
     <section class="symbols"><h3>${icon('Sparkle',18)}牌面象征</h3><p>${esc(m.symbol)}</p></section>
     <div class="reflect"><p class="question">${icon('Feather',19)}${esc(m.question)}</p>
-      ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
+      ${view==='spreads'?Spreads.cardActions():view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
     <h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}
   </div>`,'details');
 }
@@ -406,7 +410,7 @@ function zoom(detail=false){
   modal.dataset.back=detail?'yes':'no';
   // Keep the already loaded thumbnail until the larger file can be displayed.
   const preview=$('.zoom-image img',modal),full=new Image();
-  full.src='cards/'+id+'.webp';
+  full.src=cardUrl(id,true);
   full.decode().then(()=>{if(preview.isConnected)preview.src=full.src},()=>{
     if(preview.isConnected)memo('原图未能载入，当前显示缩略图。');
   });
@@ -480,14 +484,15 @@ function settings(){
     '日记保存在'+(local?'这台':'已连接的')+'电脑上。填完后会自动保存，也可以点「保存记录」。';
   pop('日记设置',`<h3>纸张配色</h3><div class="switch">
     ${btn('light','Sun','晨光','','',`aria-pressed="${!dark}"`)}${btn('dark','Moon','星夜','','',`aria-pressed="${dark}"`)}</div>
-    <h3>我的记录</h3><p>共 ${savedDays().length} 天。${storage}</p>
+    <h3>我的记录</h3><p>每日记录 ${savedDays().length} 天，牌阵 ${Spreads.count()} 次。${storage}</p>
     <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
-    <p class="muted">导出文件包含全部事件和解读，请妥善保管。</p>`,'settings');
+    <p class="muted">导出文件包含每日记录、牌阵和自建模板，请妥善保管。</p>`,'settings');
 }
-function exportDiary(){
-  const rows=latest().map(e=>({...e,cardName:card[e.card].title,position:pos(e.reversed)}));
+async function exportDiary(){
+  const state=await api('state');
+  const rows=Object.values(state.entries).sort((a,b)=>b.date.localeCompare(a.date)).map(e=>({...e,cardName:card[e.card].title,position:pos(e.reversed)}));
   const a=document.createElement('a');
-  const blob=new Blob([JSON.stringify({name:'晨风塔罗',entries:rows},null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({name:'晨风塔罗',entries:rows,...Spreads.exportData(state)},null,2)],{type:'application/json'});
   a.href=URL.createObjectURL(blob);a.download='晨风塔罗-'+today()+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
@@ -524,13 +529,14 @@ async function act(b){
   if(turning)return;
   const {do:action,id,index,rev}=b.dataset;
   const picking=modal.classList.contains('picker');
+  if(action.startsWith('sp-'))return Spreads.act(b);
   switch(action){
     case 'close':dismiss();break;
     case 'save':await save(true);break;
     case 'day':case 'today':await go('day',today());break;
     case 'prev':case 'next':await go('day',shift(day,action==='prev'?-1:1));break;
     case 'date':await go('day',b.dataset.day);break;
-    case 'history':case 'library':await go(action);break;
+    case 'spreads':case 'history':case 'library':await go(action);break;
     case 'thisMonth':case 'prevMonth':case 'nextMonth':{
       const d=dateOf(month+'-01');d.setMonth(d.getMonth()+(action==='prevMonth'?-1:1));
       month=(action==='thisMonth'?today():iso(d)).slice(0,7);
@@ -549,9 +555,11 @@ async function act(b){
       b.setAttribute('aria-pressed','true');pickFoot();break;
     case 'orient':
       if(picking){picker.rev=!!+rev;pickFoot()}
+      else if(view==='spreads')await Spreads.orient(!!+rev);
       else showDetail(inspect.id,!!+rev);break;
     case 'confirm':
       if(!picker.id)return;
+      if(picker.place)return picker.place({card:picker.id,reversed:picker.rev});
       entry.card=picker.id;entry.reversed=picker.rev;changed(false);close();drawDay();
       if(await save())memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
     case 'detail':showDetail(entry.card,entry.reversed);break;
@@ -574,9 +582,9 @@ async function act(b){
       finally{b.disabled=false}
       break;
     case 'copyUrl':await copyUrl();break;
-    case 'settings':if(await flush())settings();break;
+    case 'settings':if(await flush()&&await Spreads.flush())settings();break;
     case 'dark':case 'light':theme(action);settings();break;
-    case 'export':exportDiary();break;
+    case 'export':await exportDiary();break;
     case 'extras':
       if(!await flush())return;
       pop('这一天的记录',`<p>${format(day)}　${card[entry.card].title} · ${pos(entry.reversed)}</p>
@@ -610,9 +618,9 @@ modal.addEventListener('click',e=>{
   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();
 });
 document.addEventListener('compositionstart',()=>composing=true);
-document.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('textarea'))changed()});
+document.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('#events,#reflection'))changed()});
 document.addEventListener('input',({target:t})=>{
-  if(t.matches('textarea')){entry[t.id]=t.value;changed();return}
+  if(t.matches('#events,#reflection')){entry[t.id]=t.value;changed();return}
   if(t.id==='findText'){historyQuery=t.value;timeline()}
   if(t.id==='findCard'){
     const picking=modal.classList.contains('picker');
@@ -624,7 +632,7 @@ document.addEventListener('input',({target:t})=>{
 document.addEventListener('keydown',e=>{
   if(turning)return;
   if(e.key==='Enter'&&!e.isComposing&&e.target.id==='findCard'){
-    e.preventDefault();$('#grid .tile')?.click();return;
+    e.preventDefault();$('#grid .tile:not(:disabled)')?.click();return;
   }
   if(modal.open)return;
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'&&view==='day'){
@@ -634,12 +642,13 @@ document.addEventListener('keydown',e=>{
 });
 let refreshing=false;
 async function refresh(){
-  if(!ready||turning||refreshing||modal.open||dirty()||busy||document.hidden)return;
+  if(!ready||turning||refreshing||modal.open||dirty()||busy||Spreads.pending()||document.hidden)return;
   const seq=editSeq;
   refreshing=true;
   try{
     const data=await api('state');
-    if(turning||seq!==editSeq||dirty()||busy||modal.open)return;
+    if(turning||seq!==editSeq||dirty()||busy||modal.open||Spreads.pending())return;
+    Spreads.update(data);
     const old=journal; journal=data.entries;phoneUrl=data.phoneUrl;
     const changed=journal[day]?.rev!==old[day]?.rev;
     if(changed)loadEntry();
@@ -655,15 +664,16 @@ async function refresh(){
   }catch{}finally{refreshing=false}
 }
 document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&view==='spreads')Spreads.flush();
   if(document.hidden && dirty() && !clash)save();else if(!document.hidden)refresh();
 });
 window.addEventListener('focus',refresh);
 window.addEventListener('beforeunload',e=>{
-  if(dirty()){keepDraft();e.preventDefault();e.returnValue=''}
+  if(dirty()||Spreads.pending()){keepDraft();e.preventDefault();e.returnValue=''}
 });
 function route(){
   const dest=location.hash.slice(1);
-  if(['history','library'].includes(dest))return [dest,today()];
+  if(['spreads','history','library'].includes(dest))return [dest,today()];
   if(/^\d{4}-\d{2}-\d{2}$/.test(dest)&&dest>='0001-01-01'&&dest<=today()&&iso(dateOf(dest))===dest)return ['day',dest];
   return ['day',today()];
 }
@@ -676,7 +686,7 @@ async function start(){
   }
   try{
     const state=await api('state');journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
-    ready=true;[view,day]=route();month=day.slice(0,7);loadEntry();render();
+    Spreads.update(state);ready=true;[view,day]=route();month=day.slice(0,7);loadEntry();render();
   }catch(err){
     console.error(err);ready=false;
     app.innerHTML=`<div class="paper loading"><p>${esc(err.message)}</p>${btn('retry','ArrowsClockwise','重新连接','primary')}</div>`;

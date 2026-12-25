@@ -18,6 +18,14 @@ import server
 TODAY = '2024-05-10'
 DAY = '/api/entries/' + TODAY
 NEW = dict(card='M07', reversed=False, events='', reflection='', rev=0)
+ITEM_ID = '0123456789abcdef' * 2
+SPREAD = '/api/spreads/' + ITEM_ID
+TEMPLATE = '/api/templates/' + ITEM_ID
+SLOT = dict(label='过去', x=0, y=0)
+LAYOUT = dict(name='时间线', positions=[SLOT, dict(label='现在', x=6, y=6)])
+CARD = dict(card='M00', reversed=False)
+READING = dict(rev=0, question='接下来要做什么？', time='2024-02-29T22:30', notes='',
+               layout=LAYOUT, cards=[CARD, None])
 
 
 def request(base, path='/api/state', method='GET', data=None, headers=None):
@@ -95,6 +103,90 @@ class JournalTests(unittest.TestCase):
             results = sorted(pool.map(save, range(4)))
         self.assertEqual(results, [200, 409, 409, 409])
 
+    def test_version_one_upgrade(self):
+        # Start with the original diary schema and preserve all historical rows, including deletes.
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / 'journal.sqlite3'
+            first = dict(NEW, date=TODAY, rev=1, updatedAt='2024-05-10T12:00:00.000+00:00')
+            latest = dict(first, rev=3, events='原有记录')
+            rows = [(TODAY, rev, json.dumps(value) if value else None, first['updatedAt'])
+                    for rev, value in enumerate([first, None, latest], 1)]
+            with closing(sqlite3.connect(path)) as conn, conn:
+                conn.execute('''CREATE TABLE revisions(
+                    date TEXT NOT NULL, rev INTEGER NOT NULL, value TEXT,
+                    updated TEXT NOT NULL, PRIMARY KEY (date, rev))''')
+                conn.executemany('INSERT INTO revisions VALUES (?,?,?,?)', rows)
+                conn.execute('PRAGMA user_version=1')
+            journal = server.Journal(directory)
+            self.assertEqual(journal.state(), dict(entries={TODAY: latest}, spreads={}, templates={}))
+            reading = journal.save_spread_item('spreads', ITEM_ID, READING)
+            self.assertEqual(server.Journal(directory).state()['spreads'], {ITEM_ID: reading})
+            with closing(sqlite3.connect(path)) as conn:
+                self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0], 2)
+                self.assertEqual(conn.execute('SELECT * FROM revisions ORDER BY rev').fetchall(), rows)
+            self.assertEqual(journal.save(TODAY, dict(latest, reflection='继续写'))['rev'], 4)
+
+    def test_spreads_keep_snapshot_and_versions(self):
+        original = self.api()
+        self.assertEqual(original['spreads'], {})
+        self.assertEqual(original['templates'], {})
+        template = self.api(TEMPLATE, 'PUT', dict(LAYOUT, rev=0))
+        reading = self.api(SPREAD, 'PUT', dict(READING, layout=template))
+        for path, item in [(TEMPLATE, template), (SPREAD, reading)]:
+            self.assertEqual(item['id'], ITEM_ID)
+            self.assertEqual(item['rev'], 1)
+            self.assertTrue(item['updatedAt'])
+            self.assertEqual(self.api(path, 'PUT', item), item)
+            self.assertEqual(self.api(path, 'DELETE', {'rev': 0}, expected=409)['current'], item)
+        self.assertEqual(reading['layout'], LAYOUT)
+        self.assertEqual(reading['cards'], [CARD, None])
+        renamed = self.api(TEMPLATE, 'PUT', dict(template, name='已修改'))
+        self.assertEqual(self.api(TEMPLATE, 'PUT', template, expected=409)['current'], renamed)
+        self.assertTrue(self.api(TEMPLATE, 'DELETE', dict(rev=2))['deleted'])
+        completed = self.api(SPREAD, 'PUT', dict(reading, cards=[CARD, dict(card='P14', reversed=True)]))
+        state = self.api()
+        self.assertEqual(state['templates'], {})
+        self.assertEqual(state['spreads'], {ITEM_ID: completed})
+        self.assertEqual(completed['layout'], LAYOUT)
+        self.assertEqual(state['entries'], original['entries'])
+        self.assertEqual(self.api(SPREAD, 'PUT', reading, expected=409)['current'], completed)
+        self.assertEqual(self.api(SPREAD, 'DELETE', dict(rev=2))['rev'], 3)
+        self.assertEqual(server.Journal(self.service.directory).state()['spreads'], {})
+        self.assertIsNone(self.api(SPREAD, 'PUT', completed, expected=409)['current'])
+        self.assertIsNone(self.api(SPREAD, 'DELETE', dict(rev=0), expected=409)['current'])
+        self.assertEqual(self.api(SPREAD, 'PUT', READING)['rev'], 4)
+        self.assertEqual(self.api(TEMPLATE, 'PUT', dict(LAYOUT, rev=0))['rev'], 4)
+
+    def test_spread_validation(self):
+        for key in ['a' * 31, '1' * 33, 'A' * 32, 'z' * 32, '../templates/' + ITEM_ID, ITEM_ID + '/']:
+            self.api('/api/spreads/' + key, 'PUT', READING, expected=404)
+        for update in [dict(id='e' * 32), dict(rev=True), dict(rev=-1), dict(rev=None),
+                       dict(question=None), dict(question='字' * 501), dict(notes='字' * 10001),
+                       dict(layout=None), dict(time='2026-02-29T09:10'), dict(time='2025-01-01T24:00'),
+                       dict(time=TODAY), dict(time=TODAY + 'T12:34Z'), dict(cards=[]),
+                       dict(cards=[CARD, dict(CARD, reversed=True)]), dict(cards=[None, False]),
+                       dict(cards=[None, dict(CARD, card='M22')]), dict(cards=[None, dict(CARD, reversed=1)])]:
+            self.api(SPREAD, 'PUT', dict(READING, **update), expected=400)
+        slots = [dict(label='名' * 24, x=i % 7, y=i // 7) for i in range(16)]
+        for update in [dict(name='名' * 33), dict(name=' '), dict(positions=[]), dict(positions=slots),
+                       dict(positions=[SLOT, SLOT]), dict(positions=[None]), dict(positions='牌位')]:
+            self.api(TEMPLATE, 'PUT', dict(LAYOUT, rev=0, **update), expected=400)
+        for update in [dict(x=-1), dict(x=True), dict(y=7), dict(y=1.5), dict(label='字' * 25), dict(label='')]:
+            layout = dict(LAYOUT, positions=[dict(SLOT, **update)])
+            self.api(TEMPLATE, 'PUT', dict(layout, rev=0), expected=400)
+            self.api(SPREAD, 'PUT', dict(READING, layout=layout, cards=[None]), expected=400)
+        largest = dict(READING, notes='🌤' * 10000, question='问' * 500, cards=[None] * 15,
+                       layout=dict(name='阵' * 32, positions=slots[:15]))
+        self.assertEqual(self.api(SPREAD, 'PUT', largest)['notes'], largest['notes'])
+        self.assertEqual(self.api()['templates'], {})
+
+    def test_concurrent_spread_changes(self):
+        def write(n):
+            return request(self.base, SPREAD, 'PUT', dict(READING, notes=str(n)))[0]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sorted(pool.map(write, range(4))), [200, 409, 409, 409])
+
     def test_validation_and_isolation(self):
         self.assertEqual(self.api('/'), b'Hello')
         self.assertEqual(request(self.base, '/moon.webp')[2]['Content-Type'], 'image/webp')
@@ -130,6 +222,7 @@ class JournalTests(unittest.TestCase):
             phone = self.api('/api/lan', 'POST', dict(enabled=True))['phoneUrl']
             self.assertEqual(phone, self.api()['phoneUrl'])
             self.assertEqual(request(phone)[0], 401)
+            self.assertEqual(request(phone, SPREAD, 'PUT', READING)[0], 401)
             self.assertEqual(request(phone, '/?key=invalid')[0], 401)
             path = '/?' + urlsplit(phone).query
             status, _, info = request(phone, path)
@@ -145,6 +238,14 @@ class JournalTests(unittest.TestCase):
             status, _, _ = request(phone, DAY, 'PUT', dict(NEW, rev=1, events='手机修改'), auth)
             self.assertEqual(status, 200)
             self.assertEqual(self.api()['entries'][TODAY]['events'], '手机修改')
+            status, saved, _ = request(phone, SPREAD, 'PUT', READING, auth)
+            self.assertEqual(status, 200)
+            self.assertEqual(self.api()['spreads'][ITEM_ID], saved)
+            updated = self.api(SPREAD, 'PUT', dict(saved, notes='电脑修改'))
+            status, conflict, _ = request(phone, SPREAD, 'DELETE', dict(rev=1), auth)
+            self.assertEqual(status, 409)
+            self.assertEqual(conflict['current'], updated)
+            self.assertEqual(request(phone, headers=auth)[1]['spreads'][ITEM_ID], updated)
             self.assertIsNone(self.api('/api/lan', 'POST', dict(enabled=False))['phoneUrl'])
             with self.assertRaises(OSError):
                 request(phone, headers=auth)

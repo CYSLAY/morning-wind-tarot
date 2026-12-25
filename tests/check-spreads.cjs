@@ -1,0 +1,158 @@
+// Run with Playwright and its Chromium installed. All requests use local web/ files.
+// The GitHub Pages hostname here only selects the browser-backed storage mode.
+'use strict';
+const {chromium}=require('playwright');
+const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
+const base='https://cyslay.github.io/morning-wind-tarot/',web=path.resolve(__dirname,'../web');
+
+async function run(test){
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN});
+  try{
+    const c=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',serviceWorkers:'block'}),errors=[];
+    c.on('page',p=>{
+      p.setDefaultTimeout(8000);
+      p.on('pageerror',e=>errors.push(e.message));
+      p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,148))});
+    });
+    await c.route('**/*',r=>{
+      const u=new URL(r.request().url()),s=u.pathname.slice(new URL(base).pathname.length)||'index.html';
+      if(!u.href.startsWith(base)||s.includes('..'))return r.abort();
+      return r.fulfill({path:path.join(web,s)});
+    });
+    const p=await c.newPage();
+    const click=(x,j=0)=>p.locator('[data-do="'+x+'"]').nth(j).click();
+    const width=(w,h=860)=>p.setViewportSize({width:w,height:h});
+    await test({p,c,click,width});
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close()}
+}
+
+async function flows({p,click,width}){
+  const state=()=>p.evaluate(()=>api('state'));
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const back=async()=>{await click("close");await p.waitForSelector('dialog',{state:'hidden'})};
+  const slots=()=>p.locator('.sp-slot');
+  const filled=()=>p.locator('.sp-slot.is-up').count();
+  const fit=async()=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await width(390,844);
+  await p.goto(base+'#spreads');await p.waitForSelector('#sp-table');await fit();
+  assert.equal(await slots().count(),3);
+  assert.equal(await filled(),0);
+  const ask='我该怎样安排下个月的学习计划？';
+  await p.fill('#sp-time','2026-12-16T08:35');
+  await p.fill('#sp-question',ask);
+  await p.locator('.sp-slot').nth(2).evaluate(el=>{el.click();el.previousElementSibling.click();el.previousElementSibling.click()});
+  await wait();
+  assert.equal(await filled(),1,'only one flip until the animation settles');
+  assert.equal(await slots().nth(2).getAttribute('class'),'sp-slot is-up');
+  await click('sp-mode',1);await click('sp-slot',0);
+  const pinned=(await slots().nth(2).locator('img').getAttribute('src')).split('/').pop().split('.')[0];
+  assert.equal(await p.locator('#grid .tile').count(),77);
+  assert.equal(await p.locator('#grid .tile[data-id="'+pinned+'"]').count(),0);
+  const tarot=pinned==='M18'?'战车':'月亮';
+  await p.fill('#findCard','逆位'+tarot);
+  await click('confirm');await wait();
+  assert.equal(await filled(),2);
+  await click('sp-mode',0);await click('sp-slot',1);await wait();
+  let read=Object.values((await state()).spreads)[0];
+  assert.equal(new Set(read.cards.map(v=>v.card)).size,3);
+  assert.equal(read.cards[0].reversed,true);
+  assert.equal(read.time,'2026-12-16T08:35');
+  assert.equal(read.question,ask);
+
+  await click('sp-slot',0);await click('orient',0);await wait();await back();
+  assert.equal(Object.values((await state()).spreads)[0].cards[0].reversed,false);
+  await p.fill('#sp-notes','这是测试用的解读');await click('sp-save');await wait();
+  await p.reload();await p.waitForSelector('#sp-notes');assert.equal(await filled(),3);
+  assert.equal(await p.inputValue('#sp-notes'),'这是测试用的解读');
+  await click('sp-new');await click('sp-layout');await click('sp-create');
+  await p.fill('#sp-template-name','晴雨 <夜>');for(const v of [11,22,26,38])await click('sp-cell',v);
+  for(const [j,v] of ['想法','障碍','帮助','结果'].entries())await p.fill('[data-slot="'+j+'"]',v);
+  await click('sp-store');await p.waitForSelector('.sp-title:has-text("晴雨")');
+  assert.equal(await slots().count(),4);
+  await p.fill('#sp-question','自建测试');await click('sp-slot',1);await wait();
+  await click('sp-new');await click('sp-layout');await click('sp-edit');await click('sp-drop');await click('sp-do-drop');
+  await back();await click('sp-history');await click('sp-open',0);
+  await p.waitForSelector('.sp-title:has-text("晴雨")');
+  assert.equal(await filled(),1);
+  const snapshot=await state();
+  assert.equal(Object.keys(snapshot.spreads).length,2);assert.equal(Object.keys(snapshot.templates).length,0);
+  assert.deepEqual(snapshot.entries,{});
+  await click('sp-new');await p.emulateMedia({reducedMotion:'reduce'});
+  for(let j=0;j<6;j++){
+    await click('sp-layout');await click('sp-use',j);
+    assert.equal(await slots().count(),[3,3,3,5,7,10][j]);
+    await fit();
+  }
+  for(let j=0;j<10;j++){await click('sp-slot',j);await wait();assert.equal(await filled(),j+1)}
+  const latest=Object.values((await state()).spreads).find(v=>v.cards.length===10);
+  assert.equal(new Set(latest.cards.map(x=>x.card)).size,10);
+  await width(1260,880);
+  for(const w of [320,370,390,430,760,768,820,920,992,1111,1344]){
+    await width(w,844);await fit();
+    const navOK=await p.evaluate(()=>{const rect=t=>document.querySelector(t).getBoundingClientRect();return innerWidth<=760||rect('.brand').right<rect('#nav').left&&rect('#tools').left>rect('#nav').right});
+    assert.ok(navOK,'nav '+w)
+  }
+  await click('settings');
+  const file=p.waitForEvent('download');await click('export');
+  const data=JSON.parse(fs.readFileSync(await (await file).path(),'utf8'));
+  assert.equal(data.spreads.length,3);await back();
+  await click('sp-delete');await click('sp-remove');await p.waitForSelector('.sp-slot:not(.is-up)');
+  assert.equal(Object.keys((await state()).spreads).length,2);
+  await click('day');await click('draw');await p.waitForSelector('.big-card .art:not([src*=orbit])');await click('history');
+  await p.waitForSelector('.calendar img.art');await click('library');
+  await p.waitForSelector('#grid .tile');assert.equal(await p.locator('#grid .tile').count(),78);
+  await p.evaluate(()=>Promise.all([...document.querySelectorAll("#grid .tile img")].map(im=>{im.loading="eager";return im.decode()})));
+  await click('info',77);await p.waitForSelector('.symbols');await back();
+  const final=await state();
+  assert.equal(Object.keys(final.spreads).length,2);assert.equal(Object.keys(final.entries).length,1);
+  console.log('Classic, 10 single draws, custom, orientation, note, history, daily, settings, export and 78 thumbnails verified');
+
+}
+async function migration({p,c,click,width}){
+  // Seed a v1 database in a temporary browser context. No real diaries used.
+  await width(360,794);await p.goto(base+'moon.svg');
+  const old=await p.evaluate(async()=>{
+    const prior={date:'2025-01-04',card:'M08',rev:1,events:'旧日记',reflection:'解读',reversed:false,updatedAt:new Date().toISOString()};
+    return new Promise((resolve,reject)=>{
+      const r=indexedDB.open('morning-wind:/morning-wind-tarot/',1);
+      r.onupgradeneeded=()=>r.result.createObjectStore('days',{keyPath:'date'}).put(prior);
+      r.onsuccess=()=>{r.result.close();resolve(prior)};
+      r.onerror=()=>reject(r.error);
+    });
+  });
+  await p.goto(base+'#2025-01-04');await p.waitForSelector('#events');assert.equal(await p.inputValue('#events'),old.events);
+  await p.waitForSelector('.big-card img');assert.ok((await p.locator('.big-card img').getAttribute('src')).includes('/M08.webp?v=3.5'));
+  await click('spreads');await p.waitForSelector('#sp-question');
+  await p.evaluate(()=>{
+    const f=document.getElementById("sp-question");
+    f.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true}));
+    f.value='中文上屏';
+    f.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+    f.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true}));
+  });
+  await p.waitForFunction(()=>!Spreads.pending());
+  const firstRead=await p.evaluate(async()=>Object.values((await api('state')).spreads)[0]);assert.equal(firstRead.question,'中文上屏');
+  const q=await c.newPage();await q.goto(base+'#spreads');await q.waitForSelector('#sp-table');
+  await p.fill('#sp-question','本页修改');
+  await q.evaluate(async prev=>api('spreads/'+prev.id,'PUT',{...prev,question:'另一页修改'}),firstRead);
+  await click('sp-save');await p.waitForSelector('[data-do="sp-duplicate"]');await click('sp-duplicate');await p.waitForFunction(()=>!Spreads.pending());
+  const state=await p.evaluate(()=>api('state'));
+  assert.deepEqual(Object.values(state.spreads).map(s=>s.question).sort(),['本页修改','另一页修改'].sort());
+  assert.deepEqual(state.entries[old.date],old);
+  await click('sp-new');await click('sp-layout');await click('sp-create');
+  for(let j of [0,2,4,6,7,9,10,12,13,15,23,32,45,46,48])await click('sp-cell',j);
+  await p.fill('#sp-template-name','十五星');
+  await click('sp-store');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===15);
+  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);await p.reload();await p.waitForSelector('.sp-slot.is-up');
+  await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===10);
+  for(let j=0;j<10;j++){await click('sp-slot',j);await p.waitForFunction(()=>!turning&&!Spreads.pending())}
+  await click('settings');await click('light');await click('close');await width(320,710);
+  await click('sp-slot',3);await p.waitForSelector('.sp-adjust');
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  const final=await p.evaluate(()=>api('state'));
+  assert.deepEqual(final.entries[old.date],old);
+  console.log('Migration v1, IME, multi-tab conflict, 15 positions, template, Celtic, light mode passed');
+
+}
+run(flows).then(()=>run(migration)).catch(e=>{console.error(e);process.exitCode=1});

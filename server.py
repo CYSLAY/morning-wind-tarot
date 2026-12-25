@@ -26,6 +26,7 @@ WEB = ROOT / 'web'
 PORT = 47281
 CARD = re.compile(r'M(?:[01][0-9]|2[01])|[WCSP](?:0[1-9]|1[0-4])')
 ENTRY = re.compile(r'/api/entries/([0-9]{4}-[0-9]{2}-[0-9]{2})')
+SPREAD_ITEM = re.compile(r'/api/(spreads|templates)/([0-9a-f]{32})')
 FIELDS = ('card', 'reversed', 'events', 'reflection')
 
 
@@ -35,6 +36,59 @@ def now():
 
 class Conflict(Exception):
     pass
+
+
+def checked_text(value, limit, required=False):
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise ValueError('请检查牌阵中的文字和字数。')
+    value.encode('utf-8')
+    return value
+
+
+def checked_layout(value):
+    if not isinstance(value, dict):
+        raise ValueError('请指定牌阵。')
+    name = checked_text(value.get('name'), 32, required=True)
+    positions = value.get('positions')
+    if not isinstance(positions, list) or not 1 <= len(positions) <= 15:
+        raise ValueError('牌阵需要 1 至 15 个牌位。')
+    slots, used = [], set()
+    for position in positions:
+        if not isinstance(position, dict):
+            raise ValueError('请检查牌位。')
+        x, y = position.get('x'), position.get('y')
+        if not all(type(n) is int and 0 <= n <= 6 for n in (x, y)) or (x, y) in used:
+            raise ValueError('牌位不能重叠或超出范围。')
+        used.add((x, y))
+        slots.append(dict(label=checked_text(position.get('label'), 24, required=True), x=x, y=y))
+    return dict(name=name, positions=slots)
+
+
+def checked_spread(data):
+    layout = checked_layout(data.get('layout'))
+    time = data.get('time')
+    if not isinstance(time, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}', time):
+        raise ValueError('请选择有效的牌阵时间。')
+    try:
+        dt.datetime.fromisoformat(time)
+    except ValueError:
+        raise ValueError('请选择有效的牌阵时间。') from None
+    values = data.get('cards')
+    if not isinstance(values, list) or len(values) != len(layout['positions']):
+        raise ValueError('请检查牌位数量。')
+    cards, used = [], set()
+    for item in values:
+        if item is None:
+            cards.append(None)
+            continue
+        if (not isinstance(item, dict) or not isinstance(item.get('card'), str)
+                or not CARD.fullmatch(item['card']) or type(item.get('reversed')) is not bool
+                or item['card'] in used):
+            raise ValueError('请检查牌面和方向，同一张牌只能出现一次。')
+        used.add(item['card'])
+        cards.append(dict(card=item['card'], reversed=item['reversed']))
+    return dict(question=checked_text(data.get('question'), 500), time=time,
+                notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
 
 
 class Journal:
@@ -51,8 +105,13 @@ class Journal:
                     date TEXT NOT NULL, rev INTEGER NOT NULL, value TEXT,
                     updated TEXT NOT NULL, PRIMARY KEY (date, rev)
                 )''')
-                db.execute('PRAGMA user_version=1')
-            elif version != 1:
+            if version in (0, 1):
+                db.execute('''CREATE TABLE spread_revisions(
+                    collection TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL,
+                    value TEXT, updated TEXT NOT NULL, PRIMARY KEY (collection, id, rev)
+                )''')
+                db.execute('PRAGMA user_version=2')
+            elif version != 2:
                 raise RuntimeError('日记已由更新的版本保存，请使用新版本打开。')
 
     @staticmethod
@@ -64,12 +123,48 @@ class Journal:
                    (day, rev, json.dumps(payload, ensure_ascii=False) if payload else None, stamp))
         return payload or dict(date=day, rev=rev, deleted=True, updatedAt=stamp)
 
-    def entries(self):
+    def state(self):
         with closing(sqlite3.connect(self.path)) as db:
+            db.execute('BEGIN')
             rows = db.execute('''SELECT date, value FROM revisions JOIN
                 (SELECT date, MAX(rev) AS rev FROM revisions GROUP BY date) USING(date, rev)
                 WHERE value IS NOT NULL''')
-            return {day: json.loads(value) for day, value in rows}
+            entries = {day: json.loads(value) for day, value in rows}
+            state = dict(entries=entries, spreads={}, templates={})
+            rows = db.execute('''SELECT collection, id, value FROM spread_revisions JOIN
+                (SELECT collection, id, MAX(rev) AS rev FROM spread_revisions GROUP BY collection, id)
+                USING(collection, id, rev) WHERE value IS NOT NULL''')
+            for collection, item_id, value in rows:
+                state[collection][item_id] = json.loads(value)
+            return state
+
+    def entries(self):
+        return self.state()['entries']
+
+    def save_spread_item(self, collection, item_id, data, delete=False):
+        expected = data.get('rev')
+        if (collection not in ('spreads', 'templates') or not re.fullmatch(r'[0-9a-f]{32}', item_id)
+                or data.get('id', item_id) != item_id or type(expected) is not int or expected < 0):
+            raise ValueError('记录的编号或版本无效，请重新载入。')
+        fields = None
+        if not delete:
+            fields = checked_layout(data) if collection == 'templates' else checked_spread(data)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT rev, value FROM spread_revisions WHERE collection=? AND id=? '
+                             'ORDER BY rev DESC LIMIT 1', (collection, item_id)).fetchone()
+            last = row[0] if row else 0
+            current = json.loads(row[1]) if row and row[1] else None
+            if expected != (last if current else 0) or (delete and not current):
+                raise Conflict(current)
+            if current and fields and all(current[k] == v for k, v in fields.items()):
+                return current
+            result = dict(id=item_id, rev=last + 1, updatedAt=now())
+            result.update(fields if fields else dict(deleted=True))
+            db.execute('INSERT INTO spread_revisions VALUES (?,?,?,?,?)',
+                       (collection, item_id, result['rev'], None if delete else
+                        json.dumps(result, ensure_ascii=False), result['updatedAt']))
+            return result
 
     def save(self, day, data, delete=False):
         if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
@@ -266,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         path = target.path
         if self.command in ('GET', 'HEAD'):
             if path == '/api/state':
-                return self.reply(200, dict(entries=service.journal.entries(), local=server.local,
+                return self.reply(200, dict(service.journal.state(), local=server.local,
                                             phoneUrl=service.phone_url() if server.local else None))
             if path == '/api/health' and server.local:
                 return self.reply(200, dict(service='morning-wind-journal'))
@@ -294,6 +389,10 @@ class Handler(BaseHTTPRequestHandler):
         match = ENTRY.fullmatch(path)
         if match and self.command in ('PUT', 'DELETE'):
             return self.reply(200, service.journal.save(match[1], data, self.command == 'DELETE'))
+        match = SPREAD_ITEM.fullmatch(path)
+        if match and self.command in ('PUT', 'DELETE'):
+            return self.reply(200, service.journal.save_spread_item(
+                match[1], match[2], data, self.command == 'DELETE'))
         self.error(404, '请求的页面不存在。')
 
     def request_api(self):
