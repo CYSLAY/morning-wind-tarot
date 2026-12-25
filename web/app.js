@@ -381,9 +381,6 @@ function showDetail(id,r){
       <div>${orientation(r)}<h3>${keywords(m)}</h3><p>${esc(m.hint)}</p></div>
     </div>
     <section class="symbols"><h3>${icon('Sparkle',18)}牌面象征</h3><p>${esc(m.symbol)}</p></section>
-    ${view==='day'&&m.examples?.length?`<section class="examples"><h3>${icon('Notebook',18)}生活中的例子</h3>
-      <ul>${m.examples.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
-    </section>`:''}
     <div class="reflect"><p class="question">${icon('Feather',19)}${esc(m.question)}</p>
       ${view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
     <h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}
