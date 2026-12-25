@@ -1,0 +1,18 @@
+.journal/
+*.sqlite*
+*.db
+*.db-*
+*.env
+.env.*
+晨风塔罗-*.json
+# Local drafts, print masters, previews and retired web assets
+/牌面样稿/
+/output/
+/web/dawn.webp
+/web/lunar-orbit.webp
+/web/twin-orbit.webp
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+node_modules/

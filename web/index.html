@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080e22">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="晨风塔罗">
+<title>晨风塔罗 · 每日记录</title>
+<link rel="icon" href="sunrise.svg">
+<link rel="preload" href="nebula.webp" as="image">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="stars.css">
+<link rel="stylesheet" href="calendar.css">
+<script defer src="deck.js"></script>
+<script defer src="meanings.js"></script>
+<script defer src="icons.js"></script>
+<script defer src="browser-journal.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#app">跳到日记</a>
+<div id="scene" aria-hidden="true"></div>
+<header id="bar">
+ <div class="head">
+  <button class="brand" data-do="today" aria-label="晨风塔罗，回到今天"><img src="sunrise.svg" alt=""><span>晨风塔罗</span></button>
+  <nav aria-label="主要功能" id="nav"></nav>
+  <div class="tools" id="tools"></div>
+ </div>
+</header>
+<main id="app" tabindex="-1"><div class="loading">正在打开日记…</div></main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div role="status" aria-live="polite" id="toast"></div>
+<noscript>请打开浏览器的 JavaScript 功能，再使用晨风塔罗。</noscript>
+</body>
+</html>

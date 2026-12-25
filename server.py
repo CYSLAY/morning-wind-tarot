@@ -1,0 +1,354 @@
+"""晨风塔罗。日记仅写入本机，用户可临时开启局域网访问。"""
+
+import argparse
+from contextlib import closing
+import datetime as dt
+from http import cookies
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+import mimetypes
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+from threading import Lock, Thread
+from urllib.parse import parse_qs, unquote, urlsplit
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / 'web'
+PORT = 47281
+CARD = re.compile(r'M(?:[01][0-9]|2[01])|[WCSP](?:0[1-9]|1[0-4])')
+ENTRY = re.compile(r'/api/entries/([0-9]{4}-[0-9]{2}-[0-9]{2})')
+FIELDS = ('card', 'reversed', 'events', 'reflection')
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec='milliseconds')
+
+
+class Conflict(Exception):
+    pass
+
+
+class Journal:
+    """Append-only revisions keep the previous contents, including after deletion."""
+
+    def __init__(self, directory):
+        directory.mkdir(mode=0o700, exist_ok=True, parents=True)
+        self.path = directory / 'journal.sqlite3'
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            version = db.execute('PRAGMA user_version').fetchone()[0]
+            if version == 0:
+                db.execute('''CREATE TABLE revisions(
+                    date TEXT NOT NULL, rev INTEGER NOT NULL, value TEXT,
+                    updated TEXT NOT NULL, PRIMARY KEY (date, rev)
+                )''')
+                db.execute('PRAGMA user_version=1')
+            elif version != 1:
+                raise RuntimeError('日记已由更新的版本保存，请使用新版本打开。')
+
+    @staticmethod
+    def _append(db, day, rev, fields):
+        stamp = now()
+        payload = (dict(fields, date=day, rev=rev, updatedAt=stamp)
+                   if fields is not None else None)
+        db.execute('INSERT INTO revisions VALUES (?,?,?,?)',
+                   (day, rev, json.dumps(payload, ensure_ascii=False) if payload else None, stamp))
+        return payload or dict(date=day, rev=rev, deleted=True, updatedAt=stamp)
+
+    def entries(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            rows = db.execute('''SELECT date, value FROM revisions JOIN
+                (SELECT date, MAX(rev) AS rev FROM revisions GROUP BY date) USING(date, rev)
+                WHERE value IS NOT NULL''')
+            return {day: json.loads(value) for day, value in rows}
+
+    def save(self, day, data, delete=False):
+        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
+            raise ValueError('请选择有效日期。')
+        try:
+            dt.date.fromisoformat(day)
+        except ValueError:
+            raise ValueError('请选择有效日期。') from None
+        expected = data.get('rev')
+        if type(expected) is not int or expected < 0 or data.get('date', day) != day:
+            raise ValueError('记录的日期或版本无效，请重新载入。')
+        fields = None
+        if not delete:
+            if (not isinstance(data.get('card'), str) or not CARD.fullmatch(data['card'])
+                    or type(data.get('reversed')) is not bool):
+                raise ValueError('请选择有效的牌和方向。')
+            for key in ('events', 'reflection'):
+                if not isinstance(data.get(key), str) or len(data[key]) > 50000:
+                    raise ValueError('事件和心得各限 50000 字。')
+                data[key].encode('utf-8')
+            fields = {key: data[key] for key in FIELDS}
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT rev, value FROM revisions WHERE date=? '
+                             'ORDER BY rev DESC LIMIT 1', (day,)).fetchone()
+            last = row[0] if row else 0
+            current = json.loads(row[1]) if row and row[1] else None
+            if expected != (last if current else 0) or (delete and not current):
+                raise Conflict(current)
+            if current and fields and all(fields[k] == current[k] for k in FIELDS):
+                return current
+            return self._append(db, day, last + 1, fields)
+
+
+def limited_subnet(addr, mask):
+    # Even if a corporate network is very broad, only accept at most one /24.
+    net = ipaddress.ip_network((addr, mask), strict=False)
+    return ipaddress.ip_network((addr, max(net.prefixlen, 24)), strict=False)
+
+
+def lan_interface():
+    # Use a specific Ethernet/Wi-Fi interface, not a wildcard or VPN tunnel.
+    if sys.platform == 'darwin':
+        interfaces = subprocess.run(['/sbin/ifconfig', '-a'], check=True,
+                                    capture_output=True, timeout=3, text=True).stdout
+        for block in re.split(r'(?m)(?=^[a-zA-Z0-9]+:)', interfaces):
+            if not re.match(r'en[0-9]+:', block) or 'status: active' not in block:
+                continue
+            found = re.search(r'\binet ([\d.]+) netmask (0x[\da-f]+)', block)
+            if found:
+                addr, bits = found.groups()
+                ip = ipaddress.ip_address(addr)
+                if not (ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast):
+                    mask = str(ipaddress.IPv4Address(int(bits, 16)))
+                    return addr, limited_subnet(addr, mask)
+    else:
+        for addr in socket.gethostbyname_ex(socket.gethostname())[2]:
+            ip = ipaddress.ip_address(addr)
+            if ip.is_private and not (ip.is_unspecified or ip.is_loopback or ip.is_link_local):
+                return addr, limited_subnet(addr, 24)
+    raise OSError('no local network')
+
+
+class Listener(ThreadingHTTPServer):
+    def __init__(self, addr, service, network=None):
+        self.service = service
+        self.network = network
+        self.local = network is None
+        self.key = secrets.token_urlsafe(32)
+        self.session = secrets.token_urlsafe(32)
+        super().__init__(addr, Handler)
+        host, port = self.server_address
+        self.url = 'http://%s:%s/' % (host, port)
+        self.hosts = {f'{host}:{port}'}
+        if self.local:
+            self.hosts.add(f'localhost:{port}')
+
+    def verify_request(self, request, client_address):
+        request.settimeout(15)
+        return self.local or ipaddress.ip_address(client_address[0]) in self.network
+
+
+class Service:
+    def __init__(self, port, directory, web=WEB):
+        self.web = web.resolve()
+        self.directory = directory.resolve()
+        if self.directory.is_relative_to(self.web):
+            raise ValueError('请把日记文件夹放在 web 目录外。')
+        self.lock = Lock()
+        self.phone = None
+        self.desktop = Listener(('127.0.0.1', port), self)
+        try:
+            self.journal = Journal(self.directory)
+        except Exception:
+            self.desktop.server_close()
+            raise
+
+    def phone_url(self):
+        phone = self.phone
+        return phone.url + '?key=' + phone.key if phone else None
+
+    def share(self, enabled):
+        with self.lock:
+            if not enabled and self.phone:
+                phone, self.phone = self.phone, None
+                phone.shutdown()
+                phone.server_close()
+            if enabled and not self.phone:
+                addr, network = lan_interface()
+                phone = Listener((addr, 0), self, network)
+                self.phone = phone
+                Thread(target=phone.serve_forever, daemon=True).start()
+            return self.phone_url()
+
+    def close(self):
+        self.share(False)
+        self.desktop.server_close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        # A pairing URL is a bearer secret. Never log requests.
+        pass
+
+    def reply(self, status, content, mime='application/json; charset=utf-8',
+              extra=None, cache='no-store'):
+        if not isinstance(content, bytes):
+            content = json.dumps(content, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', cache)
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(content)
+
+    def error(self, code, text):
+        self.reply(code, dict(error=text))
+
+    def authenticated(self, target):
+        s = self.server
+        if s.local:
+            return True
+        if s is not s.service.phone:
+            self.error(403, '电脑端已关闭手机连接。')
+            return False
+        key = parse_qs(target.query).get('key', [''])[0]
+        if (self.command == 'GET' and target.path == '/' and key.isascii()
+                and secrets.compare_digest(key, s.key)):
+            self.reply(303, b'', extra={
+                'Location': '/', 'Set-Cookie': 'morning=' + s.session +
+                '; HttpOnly; SameSite=Lax; Path=/'})
+            return False
+        jar = cookies.SimpleCookie()
+        try:
+            jar.load(self.headers.get('Cookie', ''))
+        except cookies.CookieError:
+            pass
+        token = jar['morning'].value if 'morning' in jar else ''
+        if token.isascii() and secrets.compare_digest(token, s.session):
+            return True
+        self.error(401, '请在电脑端重新获取手机连接。')
+        return False
+
+    def static(self, path):
+        base = self.server.service.web
+        name = unquote(path).lstrip('/') or 'index.html'
+        if not name or any(p.startswith('.') for p in Path(name).parts):
+            return self.error(404, '文件不存在。')
+        asset = (base / name).resolve()
+        if not asset.is_relative_to(base) or not asset.is_file():
+            return self.error(404, '文件不存在。')
+        mime = {'webp': 'image/webp', 'js': 'text/javascript'}.get(asset.suffix[1:].lower())
+        mime = mime or mimetypes.guess_type(asset.name)[0] or 'application/octet-stream'
+        if mime.startswith('text/') or mime == 'application/javascript':
+            mime += '; charset=utf-8'
+        self.reply(200, asset.read_bytes(), mime,
+                   cache='private, max-age=3600' if mime.startswith('image/') else 'no-cache')
+
+    def dispatch(self):
+        server, service = self.server, self.server.service
+        host = self.headers.get('Host')
+        if (host not in server.hosts or len(self.headers.get_all('Host', [])) != 1
+                or self.headers.get('Origin') not in (None, 'http://' + host)):
+            return self.error(403, '请从晨风页面访问。')
+        target = urlsplit(self.path)
+        if target.netloc or target.scheme or not self.authenticated(target):
+            return
+        path = target.path
+        if self.command in ('GET', 'HEAD'):
+            if path == '/api/state':
+                return self.reply(200, dict(entries=service.journal.entries(), local=server.local,
+                                            phoneUrl=service.phone_url() if server.local else None))
+            if path == '/api/health' and server.local:
+                return self.reply(200, dict(service='morning-wind-journal'))
+            return self.static(path)
+        if (self.headers.get_content_type() != 'application/json'
+                or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none')
+                or self.headers.get('Transfer-Encoding')):
+            return self.error(403, '只能在晨风页面内修改日记。')
+        length = int(self.headers.get('Content-Length', '0'))
+        if not 0 < length <= 1_300_000:
+            return self.error(413, '记录为空或过长。')
+        data = json.loads(self.rfile.read(length).decode('utf-8'))
+        if not isinstance(data, dict):
+            return self.error(400, '请检查记录格式。')
+        if path == '/api/lan' and self.command == 'POST':
+            if not server.local:
+                return self.error(403, '请从电脑端设置手机连接。')
+            if type(data.get('enabled')) is not bool:
+                return self.error(400, '请指定是否开启。')
+            try:
+                url = service.share(data['enabled'])
+            except (OSError, subprocess.SubprocessError, ValueError):
+                return self.error(503, '没有可用的局域网接口，请连接 Wi-Fi 或有线网络后重试。')
+            return self.reply(200, dict(phoneUrl=url))
+        match = ENTRY.fullmatch(path)
+        if match and self.command in ('PUT', 'DELETE'):
+            return self.reply(200, service.journal.save(match[1], data, self.command == 'DELETE'))
+        self.error(404, '请求的页面不存在。')
+
+    def request_api(self):
+        try:
+            self.dispatch()
+        except Conflict as exc:
+            self.reply(409, dict(current=exc.args[0], error='其他页面已更改这条记录。'))
+        except (ValueError, RecursionError) as exc:
+            msg = str(exc) if type(exc) is ValueError and not str(exc).isascii() else '请检查记录格式。'
+            self.error(400, msg)
+        except (ConnectionError, socket.timeout):
+            pass
+        except (sqlite3.Error, OSError):
+            self.error(503, '电脑端暂时无法读写文件，请保留当前内容并稍后重试。')
+
+    do_GET = do_HEAD = do_PUT = do_DELETE = do_POST = request_api
+
+
+def already_running(port):
+    with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as conn:
+        try:
+            conn.request('GET', '/api/health')
+            return json.loads(conn.getresponse().read(256)).get('service') == 'morning-wind-journal'
+        except (OSError, ValueError, AttributeError, HTTPException):
+            return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--port', type=int, default=PORT)
+    parser.add_argument('--data-dir', type=Path, default=ROOT / '.journal')
+    parser.add_argument('--lan', action='store_true', help='同时开启同一局域网内的手机连接')
+    parser.add_argument('--open', action='store_true', help='启动后打开本机浏览器')
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        service = Service(args.port, args.data_dir)
+    except OSError:
+        if args.open and already_running(args.port):
+            webbrowser.open(f'http://127.0.0.1:{args.port}/')
+            return
+        raise
+    try:
+        if args.lan:
+            service.share(True)
+        print('晨风塔罗已启动', service.desktop.url, flush=True)
+        print('使用时请保持这个窗口打开。按 Control + C 可停止服务。', flush=True)
+        if args.open:
+            webbrowser.open(service.desktop.url)
+        service.desktop.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        service.close()
+
+
+if __name__ == '__main__':
+    main()
