@@ -223,8 +223,18 @@ dialog::backdrop{background:#021e26a1;backdrop-filter:blur(5px)}
 .zoom::backdrop{background:#03161cee}
 .zoom .modal-top{width:100%;margin-bottom:12px}
 .zoom .modal-top h2{font-size:20px}.zoom .round:hover{background:#ffffff1f}
-.zoom-image{width:min(86vw,calc((97dvh - 130px) * .5335));display:block}
+.zoom-position{margin-left:auto;font:14px var(--sans);font-variant-numeric:tabular-nums;color:#dfd6c1}
+.zoom-image{width:min(86vw,calc((97dvh - 130px) * .5335),100%);display:block;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.zoom-image.sliding{overflow:hidden}
+.zoom-image:not(.sliding) .zoom-side{visibility:hidden}
+.zoom-image:not(:disabled):active{transform:none}
+.zoom-track{position:relative;display:block;pointer-events:none}
+.zoom-side{position:absolute;inset-block:0;width:100%;background:no-repeat center/contain}
+.zoom-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;width:min(100%,320px)}
 .zoom-foot button{height:48px;font-size:15px}
+.zoom-foot .round{width:46px;color:#edd6a7}
+.zoom-foot button:only-child{margin:auto}
+.zoom-foot button:hover{color:#ffe29e}
 #toast{position:fixed;z-index:6;bottom:2rem;left:50%;transform:translate(-50%,8px);transition:opacity .18s,transform .18s;opacity:0;pointer-events:none;min-width:150px;text-align:center;max-width:85vw;white-space:normal;width:max-content;padding:12px 22px;background:#173835;color:#fffbea;border-radius:12px;box-shadow:0 6px 25px #092d272e;font-size:15px}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #dialog-message{font-size:14px;color:var(--danger);line-height:1.6;margin-top:12px}

@@ -25,7 +25,7 @@ const same = (a,b)=>a && b && ['date','card','reversed','events','reflection'].e
 let day=today(), month=day.slice(0,7), view='day', journal={}, entry=blank(day);
 let local=false,phoneUrl=null,ready=false,historyQuery='',lastToday=day;
 let busy=null,timer,toastTimer,editSeq=0,saveFailed=false,composing=false,clash=false;
-let picker,library={q:'',group:'全部'},inspect,zoomReversed;
+let picker,library={q:'',group:'全部'},inspect,viewer;
 const dirty=()=>!!entry.card&&!same(entry,journal[day]);
 const savedDays = ()=>Object.keys(journal).sort().reverse();
 const key = d=>(browserJournal?.name||'')+'mw-draft-'+d;
@@ -123,6 +123,7 @@ async function flush(){
   return true;
 }
 function close(){
+  viewer=null;
   if(modal.open)modal.close();
   modal.innerHTML='';modal.className='';
 }
@@ -406,17 +407,19 @@ function retryMeaning(button){
   };
   document.head.append(script);
 }
+function libraryOrientation(id,history=latest()){
+  const named=library.q.match(/正位|逆位/);
+  return named?named[0]==='逆位':history.find(e=>e.card===id)?.reversed||false;
+}
 function zoom(detail=false){
-  const id=detail?inspect.id:entry.card;
-  zoomReversed=detail?inspect.r:entry.reversed;
-  pop(card[id].title+' · '+pos(zoomReversed),`<button data-do="turnZoom" class="zoom-image" aria-label="旋转预览">${art(id,zoomReversed,false,true)}</button><div class="zoom-foot">${btn('turnZoom','ArrowClockwise','旋转预览')}</div>`,'zoom');
+  const start=detail?inspect:{id:entry.card,r:entry.reversed};
+  const history=view==='library'?latest():null;
+  const items=view==='spreads'?Spreads.previewCards():
+    (view==='library'?findCards(library):deck).map(({id})=>({
+      id,r:id===start.id?start.r:view==='library'&&libraryOrientation(id,history)
+    }));
+  viewer=createPreview(items,start.id);
   modal.dataset.back=detail?'yes':'no';
-  // Keep the already loaded thumbnail until the larger file can be displayed.
-  const preview=$('.zoom-image img',modal),full=new Image();
-  full.src=cardUrl(id,true);
-  full.decode().then(()=>{if(preview.isConnected)preview.src=full.src},()=>{
-    if(preview.isConnected)memo('原图未能载入，当前显示缩略图。');
-  });
 }
 function historyPage(){
   app.innerHTML=`<section class="paper index history" aria-labelledby="history-title">
@@ -530,7 +533,13 @@ function filterGrid(picking,group,clear){
   grid(picking);$('#grid').scrollTop=0;
 }
 function dismiss(){
-  if(modal.classList.contains('zoom')&&modal.dataset.back==='yes')return showDetail(inspect.id,inspect.r);
+  if(modal.classList.contains('zoom')&&modal.dataset.back==='yes'){
+    const item=viewer.current();
+    viewer=null;
+    if(view==='spreads')return Spreads.inspectSlot(item.slot);
+    if(view==='library')return showDetail(item.id,item.r);
+    return showDetail(inspect.id,inspect.r);
+  }
   close();
 }
 async function act(b){
@@ -573,16 +582,14 @@ async function act(b){
       if(await save())memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
     case 'detail':showDetail(entry.card,entry.reversed);break;
     case 'retryMeaning':retryMeaning(b);break;
-    case 'info':{
-      const named=library.q.match(/正位|逆位/);
-      const last=latest().find(e=>e.card===id);
-      showDetail(id,named?named[0]==='逆位':last?.reversed||false);break;
-    }
+    case 'info':showDetail(id,libraryOrientation(id));break;
     case 'recordCard':
       await go('day',today());if(view==='day')choose(inspect.id,inspect.r);break;
     case 'toNotes':close();$('#reflection').focus();break;
     case 'zoom':case 'inspectZoom':zoom(action==='inspectZoom');break;
-    case 'turnZoom':$('.zoom-image img').classList.toggle('reverse');break;
+    case 'turnZoom':viewer.rotate();break;
+    case 'zoomPrev':viewer.move(-1);break;
+    case 'zoomNext':viewer.move(1);break;
     case 'phone':
       if(local){const data=await api('state');phoneUrl=data.phoneUrl;await phone()}break;
     case 'share':case 'shareOff':
@@ -639,6 +646,10 @@ document.addEventListener('input',({target:t})=>{
 });
 document.addEventListener('keydown',e=>{
   if(!ready||turning)return;
+  if(modal.open&&modal.classList.contains('zoom')&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&
+    (e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();viewer.move(e.key==='ArrowLeft'?-1:1);return;
+  }
   if(e.key==='Enter'&&!e.isComposing&&e.target.id==='findCard'){
     e.preventDefault();$('#grid .tile:not(:disabled)')?.click();return;
   }

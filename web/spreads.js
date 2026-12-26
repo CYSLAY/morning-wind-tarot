@@ -300,15 +300,19 @@ const Spreads = (() => {
       design.id=uid();design.rev=0;memo('模板已在别处改动。再次保存会另建一份。');
     }finally{button.disabled=false}
   }
+  const previewCards=()=>work.cards.flatMap((item,slot)=>item?[{slot,id:item.card,r:item.reversed}]:[]);
+  function inspectSlot(j){
+    const item=work.cards[j];
+    selected=j;
+    showDetail(item.card,item.reversed);
+  }
   async function act(b){
     const {do:action,id,index,kind}=b.dataset,j=Number(index);
     if(view!=='spreads')return;
     switch(action){
       case 'sp-mode':manual=kind==='pick';remember();table();break;
       case 'sp-slot':{
-        selected=j;
-        const item=work.cards[j];
-        if(item)showDetail(item.card,item.reversed);
+        if(work.cards[j])inspectSlot(j);
         else if(manual)pick(j);
         else await flip(b,j);
         break;
@@ -379,6 +383,6 @@ const Spreads = (() => {
     await flush();
   }
   const positionTitle=()=>esc(work.layout.positions[selected].label);
-  return {act,cardActions,count,exportData,flush,orient,pending,positionTitle,render,update};
+  return {act,cardActions,count,exportData,flush,orient,pending,positionTitle,render,update,previewCards,inspectSlot};
 
 })();
