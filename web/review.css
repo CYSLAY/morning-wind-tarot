@@ -46,6 +46,18 @@
 .personal input{background:none;border:0;border-bottom:1px solid var(--rule);padding:10px 0;font-size:16px;width:100%}
 .note-footer{margin:18px 0 24px}
 #note-status{font-size:13px;color:var(--sub)}
+#note-status.failed{color:var(--danger)}
+.note-footer .primary{min-width:9.2em;flex-shrink:0;padding-inline:14px}
+.note-footer .primary:disabled{opacity:1;filter:none}
+.note-footer [data-state=empty]{background:var(--wash);color:var(--sub);box-shadow:none}
+.note-footer [data-state=writing]{cursor:progress}
+.note-footer [data-state=saved]{background:#d9eee4;color:#17543f;box-shadow:inset 0 0 0 1px #5b9b8059}
+.dark .note-footer [data-state=saved]{background:#b4e2d1;color:#123d34}
+.note-footer :is([data-state=retry],[data-state=conflict]){color:var(--danger);background:transparent;box-shadow:inset 0 0 0 1px currentColor}
+@media(prefers-reduced-motion:no-preference){
+  .note-footer [data-state=writing] .glyph{animation:note-progress 1s linear infinite}
+  @keyframes note-progress{to{transform:rotate(360deg)}}
+}
 #note-conflict{border:1px solid var(--gold);border-radius:10px;padding:16px;margin-top:14px}
 #note-conflict p{white-space:pre-wrap;overflow-wrap:anywhere}
 #note-examples{border-top:1px solid var(--rule);padding-top:18px}

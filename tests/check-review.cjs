@@ -65,8 +65,41 @@ async function check(browser,mobile){
     await click('hero');
   }
   await click('personal');
-  await p.fill('#my-summary','我的逆位理解');
+  const state=()=>p.evaluate(()=>api('state'));
+  const save=p.locator('[data-do="personal-save"]');
+  const expectSave=async(text,disabled)=>{
+    await save.filter({hasText:text}).waitFor();
+    assert.equal(await save.isDisabled(),disabled,text);
+    assert.equal(await save.getAttribute('aria-busy'),String(text==='保存中…'));
+    if(text==='已保存')assert.ok(await save.locator('svg').isVisible());
+  };
+  await expectSave('保存牌意',true);
+  // Hold only the first write so the busy and retry states are deterministic.
+  await p.evaluate(()=>{
+    const original=window.api;
+    window.api=(key,method,body)=>{
+      if(key!=='insights/M08-1'||method!=='PUT')return original(key,method,body);
+      window.api=original;
+      return new Promise((_,reject)=>{window.failNote=()=>reject(Error('模拟保存失败'))});
+    };
+  });
   await p.fill('#my-keywords','关键、短语');
+  await expectSave('保存牌意',false);
+  const paint=()=>save.evaluate(b=>getComputedStyle(b).backgroundImage);
+  const ready=await paint();
+  assert.match(ready,/gradient/);
+  await click('personal-save');await expectSave('保存中…',true);
+  await p.evaluate(()=>window.failNote());
+  await expectSave('重新保存',false);
+  await click('personal-save');await expectSave('已保存',true);
+  assert.notEqual(await paint(),ready);
+  const keywordsOnly=(await state()).insights['M08-1'];
+  assert.deepEqual([keywordsOnly.summary,keywordsOnly.keywords],['','关键、短语']);
+  await p.fill('#my-summary','我的逆位理解');
+  await expectSave('保存牌意',false);
+  assert.equal(await paint(),ready);
+  await expectSave('已保存',true); // Debounced write, no click or modal change.
+  assert.equal((await state()).insights['M08-1'].summary,'我的逆位理解');
   await tap('[data-do="personal-filter"][data-key="miss"]');
   assert.equal(await p.locator('.personal .record').count(),1);
   await tap('[data-do="personal-side"][data-rev="0"]');
@@ -75,7 +108,6 @@ async function check(browser,mobile){
   await p.fill('#my-summary','我的正位理解');
   await click('close');
   await p.waitForSelector('#modal',{state:'hidden'});
-  const state=()=>p.evaluate(()=>api('state'));
   const saved=await state();
   assert.equal(saved.insights['M08-0'].summary,'我的正位理解');
   assert.equal(saved.insights['M08-1'].summary,'我的逆位理解');
@@ -89,9 +121,11 @@ async function check(browser,mobile){
   await p.fill('#my-summary','未写入的版本');
   await click('close');
   await p.waitForSelector('#note-conflict h3');
+  await expectSave('待核对',true);
   assert.equal((await state()).insights['M08-1'].summary,'另一个标签');
   assert.equal(await p.inputValue('#my-summary'),'未写入的版本');
   await click('personal-other');
+  await expectSave('已保存',true);
   await click('close');
   await p.waitForSelector('.details');
   await click('close');
