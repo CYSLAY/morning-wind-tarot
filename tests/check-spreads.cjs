@@ -127,7 +127,10 @@ async function flows({p,click,width}){
   await click('sp-new');await p.emulateMedia({reducedMotion:'reduce'});
   for(let j=0;j<6;j++){
     await click('sp-layout');await click('sp-use',j);
-    assert.equal(await slots().count(),[3,3,3,5,7,10][j]);
+    const n=[3,3,3,5,7,10][j];
+    assert.equal(await slots().count(),n);
+    await click('sp-view');assert.equal(await p.locator('.sp-positions .sp-slot').count(),n);
+    await click('sp-view');assert.equal(await p.locator('.sp-board .sp-slot').count(),n);
     await fit();
   }
   await click('sp-view');
@@ -230,6 +233,112 @@ async function names({p,click,width}){
   assert.equal((await records()).length,2);
   console.log('Optional querent, legacy records, search, escaping, templates, autosave, clearing and conflict passed');
 }
+async function review({p,click,width}){
+  await width(390,844);
+  await p.goto(base+'#spreads');await click('sp-new');
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const filled=()=>p.locator('.sp-slot.is-up').count();
+  const next=p.locator('[data-do="sp-next"]'),notes=p.locator('#sp-notes');
+  const saveText=async()=> (await p.innerText('#sp-save')).trim();
+  await p.fill('#sp-question','本周的计划');
+  await p.fill('#sp-querent','模拟问卜人');
+  await click('sp-mode',1);await click('sp-next');
+  await p.fill('#findCard','逆位月亮');
+  assert.equal(await filled(),0,'manual mode waits for confirmation');
+  await click('confirm');await wait();assert.equal(await filled(),1);
+  await click('sp-mode',0);
+  await next.evaluate(b=>{b.click();b.click()});
+  await wait();assert.equal(await filled(),2,'rapid taps draw only one card during the flip');
+  await click('sp-next');await wait();assert.equal(await filled(),3);
+  assert.ok(await next.isHidden());
+  assert.ok(await p.locator('.sp-modes').isHidden());
+  await click('sp-write');
+  await p.waitForFunction(()=>document.activeElement?.id==='sp-notes');
+  const initial=(await notes.boundingBox()).height;
+  const long=Array.from({length:12},(_,j)=>'第 '+(j+1)+' 行解读').join('\n');
+  await notes.fill(long);
+  await p.waitForFunction(h=>document.querySelector('#sp-notes').getBoundingClientRect().height>h+4,initial);
+  await click('sp-save');await wait();assert.equal(await saveText(),'已保存');
+  await notes.fill(long+'，补充');assert.equal(await saveText(),'保存');
+  await click('sp-history');await p.waitForSelector('#sp-list');
+
+  // Reuse a real UI-created spread to seed a scrollable history in this test context.
+  const saved=await p.evaluate(async()=>{
+    const [row]=Object.values((await api('state')).spreads);
+    for(let n=1;n<=20;n++){
+      await api('spreads/'+String(n).padStart(32,'0'),'PUT',{
+        rev:0,question:'回顾样本 '+n,querent:n<=3?'筛选姓名':'另一位',
+        time:'2026-05-'+pad(n)+'T13:00',layout:row.layout,
+        cards:n===3?[null,...row.cards.slice(1)]:row.cards,notes:n===1?'已解读':n===2?'　 ':''
+      });
+    }
+    return row;
+  });
+  assert.equal(saved.notes,long+'，补充');
+  assert.equal(saved.querent,'模拟问卜人');
+  assert.deepEqual(saved.cards[0],{card:'M18',reversed:true});
+  assert.equal(new Set(saved.cards.map(c=>c.card)).size,3);
+  await p.reload();
+  const rows=p.locator('.sp-entry');
+  await p.fill('#sp-search','筛选姓名');
+  await click('sp-unread');assert.equal(await rows.count(),1);
+  assert.ok((await rows.innerText()).includes('回顾样本 2'));
+  await click('sp-all');assert.equal(await rows.count(),3);
+  await click('sp-unfinished');assert.equal(await rows.count(),1);
+  assert.ok((await rows.innerText()).includes('回顾样本 3'));
+  await click('sp-unfinished');assert.equal(await rows.count(),3);
+  await p.fill('#sp-search','回顾样本');await click('sp-unread');
+  assert.equal(await rows.count(),18);
+  const target=rows.filter({hasText:'回顾样本 11'});
+  await target.evaluate(b=>b.scrollIntoView({block:'center'}));
+  const y=(await target.boundingBox()).y;
+  await target.click();
+  assert.equal(await p.inputValue('#sp-question'),'回顾样本 11');
+  await click('sp-history');await p.waitForSelector('#sp-search');
+  assert.equal(await p.inputValue('#sp-search'),'回顾样本');
+  assert.equal(await rows.count(),18);
+  await p.waitForFunction(y=>{
+    const row=[...document.querySelectorAll('.sp-entry')].find(b=>b.textContent.includes('回顾样本 11'));
+    return row&&Math.abs(row.getBoundingClientRect().top-y)<8;
+  },y);
+  console.log('Step-by-step draw, notes, save state, combined filters and list position passed');
+}
+async function shortcuts({p,click,width}){
+  await width(1260,820);
+  await p.goto(base+'#spreads');
+  await click('sp-start',2);
+  assert.equal(await p.innerText('.sp-title span'),'关系牌阵');
+  await click('sp-history');
+  await p.waitForSelector('#sp-list');
+  await click('sp-design');
+  await p.fill('#sp-template-name','试用牌阵');
+  await click('sp-cell',0);await click('sp-cell',1);await click('sp-store');
+  await p.waitForSelector('.sp-title:has-text("试用牌阵")');
+  await click('sp-history');await p.waitForSelector('#sp-list');
+  assert.equal(await p.locator('.sp-entry').count(),0,'a template is not a reading');
+  await p.locator('.sp-quick').filter({hasText:'试用牌阵'}).click();
+  assert.equal(await p.locator('.sp-slot').count(),2);
+  await width(390,844);
+  const notes=p.locator('#sp-notes');
+  await notes.fill('甲乙丙'.repeat(720));
+  await notes.evaluate(el=>{
+    el.scrollIntoView({block:'end'});
+    el.selectionStart=el.selectionEnd=el.value.length;
+    window.scrollBy(0,90);
+  });
+  await notes.press('Enter');await p.keyboard.insertText('末尾');
+  const bottom=await notes.evaluate(el=>el.getBoundingClientRect().bottom);
+  assert.ok(bottom>0&&bottom<790,'typing should keep long notes above mobile navigation');
+  await click('sp-history');await click('sp-open');
+  assert.ok((await notes.inputValue()).endsWith('末尾'));
+  await click('sp-slot');
+  await p.goBack();
+  await p.waitForSelector('#sp-list');
+  const data=await p.evaluate(()=>api('state'));
+  assert.equal(Object.keys(data.spreads).length,1);
+  assert.equal(Object.values(data.spreads)[0].cards.filter(Boolean).length,1);
+  console.log('Quick templates, empty draft safety, long notes and back during draw passed');
+}
 async function migration({p,c,click,width}){
   // Seed a v1 database in a temporary browser context. No real diaries used.
   await width(360,794);await p.goto(base+'moon.svg');
@@ -283,4 +392,4 @@ async function migration({p,c,click,width}){
   console.log('Migration v1, IME, multi-tab conflict, 15 positions, template, Celtic, light mode passed');
 
 }
-run(flows).then(()=>run(migration)).then(()=>run(names)).catch(e=>{console.error(e);process.exitCode=1});
+run(flows).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});

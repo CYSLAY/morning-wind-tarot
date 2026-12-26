@@ -11,8 +11,9 @@ const Spreads = (() => {
     // Separate the crossing pair so both cards are tappable.
     layout('凯尔特十字','现状 阻碍 目标 基础 过去影响 近期发展 自身立场 周围环境 期望担忧 可能结果',[[1,1],[2,1],[1,0],[1,2],[0,1],[3,1],[4,3],[4,2],[4,1],[4,0]])
   ];
+  const purposes=['过去与未来','行动与建议','双方的关系','现状与走向','过程与影响','全面分析'];
   let records={},templates={},work,design,selected,manual=false,changed=false,issue='',timer,writing,other;
-  let query='',unfinished=false,listView=false;
+  let query='',filter='all',listView=false,listAnchor;
   const copy=v=>JSON.parse(JSON.stringify(v));
   const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   const now=()=>{const t=new Date();return `${iso(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`};
@@ -41,11 +42,15 @@ const Spreads = (() => {
     try{sessionStorage.setItem(sessionKey,JSON.stringify({manual,drafts}))}catch{}
   }
   function update(data){
-    const before=records;
+    const before=records,oldTemplates=templates;
     records=data.spreads||{};templates=data.templates||{};
     if(view==='spreads'&&$('#sp-list')){
-      if(sessionKey!==key())render();
-      else if(Object.keys(before).length!==count()||Object.keys(records).some(id=>before[id]?.rev!==records[id].rev)){
+      if(sessionKey!==key())return render();
+      if(Object.keys(oldTemplates).length!==Object.keys(templates).length||
+        Object.keys(templates).some(id=>oldTemplates[id]?.rev!==templates[id].rev)){
+        $('.sp-shortcuts').outerHTML=quickStarts();
+      }
+      if(Object.keys(before).length!==count()||Object.keys(records).some(id=>before[id]?.rev!==records[id].rev)){
         if($('#sp-search')&&(count()||Object.keys(drafts).length))showRows();else render();
       }
       return;
@@ -63,10 +68,18 @@ const Spreads = (() => {
   function statusLine(){
     if(browserJournal)CloudUI.updateBadge();
     const line=$('#sp-status');if(!line||!work)return;
-    line.textContent=issue||(writing?'保存中…':changed?'等待保存':work.rev?savedStatus():'');
+    line.textContent=issue||(writing?'保存中…':changed?'等待保存':work.rev?savedStatus():'填写后自动保存');
     line.classList.toggle('failed',!!issue);
     $('#sp-remove').hidden=!work.rev;
-    $('#sp-save').disabled=!!writing||(!work.rev&&!changed);
+    const save=$('#sp-save'),done=!writing&&!changed&&!!work.rev;
+    save.disabled=!!writing||(!work.rev&&!changed);
+    save.classList.toggle('is-saved',done);
+    const retry=!!issue&&changed&&!issue.startsWith('已恢复');
+    save.classList.toggle('is-error',retry);
+    const label=writing?'保存中…':done?'已保存':retry?'重试保存':'保存';
+    if(save.textContent!==label)save.innerHTML=icon(done?'CheckCircle':'FloppyDisk',18)+label;
+    save.setAttribute('aria-busy',String(!!writing));
+    if(work.rev)$('#sp-heading').textContent='牌阵记录';
   }
   window.addEventListener('mw-status',()=>{if($('#sp-status'))statusLine()});
   function mark(auto=true){
@@ -84,7 +97,9 @@ const Spreads = (() => {
           JSON.stringify(e.current[field])===JSON.stringify(sent[field])))return e.current;
         throw e;
       });
-      records[saved.id]=saved;work.rev=saved.rev;work.updatedAt=saved.updatedAt;
+      records[saved.id]=saved;
+      if(work?.id!==sent.id)return true;
+      work.rev=saved.rev;work.updatedAt=saved.updatedAt;
       changed=editSeq!==seq;issue='';remember();return true;
     }catch(e){
       issue=e.message;
@@ -112,7 +127,12 @@ const Spreads = (() => {
     return (await writing)&&(changed?flush():true);
   }
   function load(record,draft=false){
-    if($('#sp-list')&&!history.state?.spreadEditor)history.pushState({spreadEditor:true},'');
+    if($('#sp-list')){
+      const row=document.querySelector('.sp-entry[data-id="'+record.id+'"]');
+      if(row)listAnchor={id:record.id,top:row.getBoundingClientRect().top,y:window.scrollY};
+      else{listAnchor=null;query='';filter='all'}
+      if(!history.state?.spreadEditor)history.pushState({spreadEditor:true},'');
+    }
     close();work=record;listView=false;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
     editSeq++;remember();editor();window.scrollTo(0,0);
   }
@@ -129,6 +149,7 @@ const Spreads = (() => {
   function slot(p,j,dim){
     const item=work.cards[j],label=p.label,face=item&&card[item.card];
     const celtic=!listView&&dim.celtic;
+    const tags=item&&listView?meaning(item.card,item.reversed)?.tags:null;
     const action=item?face.title+' '+pos(item.reversed):manual?'选择实体牌':'随机抽一张';
     const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
@@ -137,49 +158,92 @@ const Spreads = (() => {
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
       ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
         listView?`<span class="sp-name">${action}</span>`:''}
+      ${tags?.length?`<span class="sp-tags">${esc(tags.join(' · '))}</span>`:''}
       ${listView?icon('CaretRight',18):''}</button>`;
   }
   function table(){
     const {layout}=work,dim=dimensions(layout),n=filled(work),total=work.cards.length;
     const compact=dim.w>=4||dim.h>2;
-    const canList=compact||total>=5||layout.positions.some(p=>p.label.length>5);
-    if(!canList)listView=false;
     dim.celtic=layout.name==='凯尔特十字'&&JSON.stringify(layout.positions)===JSON.stringify(presets[5].positions);
-    const limit=[0,176,116,81,64,56,51,46][dim.h];
+    const limit=[0,174,116,81,64,56,51,46][dim.h];
     const gap=dim.w>4?6:dim.w===4?12:20;
+    const next=work.cards.indexOf(null);
     const choices=btn('sp-mode','Sparkle','随机抽牌','','',`data-kind="draw" aria-pressed="${!manual}"`)+
       btn('sp-mode','Cards','记录实体牌','','',`data-kind="pick" aria-pressed="${manual}"`);
     const board=listView?'sp-positions':`sp-board${compact?' compact':''}${dim.celtic?' sp-celtic':''}`;
-    $('#sp-table').innerHTML=`<div class="sp-heading">${btn('sp-layout','',`<span>${esc(layout.name)}</span>${icon('CaretDown',17)}`,'sp-title','选择牌阵')}
-      <span>${n} / ${total} 张</span></div>
-      <div class="sp-controls"><div class="sp-modes">${choices}</div>
-        ${canList?btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view'):''}
+    $('#sp-table').innerHTML=`<div class="sp-heading">
+        ${btn('sp-layout','',`${diagram(layout)}<span>${esc(layout.name)}</span>${icon('CaretDown',17)}`,'sp-title','选择牌阵')}
+        <span class="sp-progress">${n} / ${total} 张</span>
+        ${btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view')}
       </div>
+      ${next<0?'':`<div class="sp-modes" role="group" aria-label="录牌方式">${choices}</div>`}
       <div class="sp-field"><div class="${board}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
         ${layout.positions.map((p,j)=>slot(p,j,dim)).join('')}
       </div></div>
-      <p class="sp-hint" role="status">${icon('StarFour',13)}${n===total?'已完成，点牌面查看牌意或调整正逆位':manual?'点一个牌位，选入你抽到的实体牌':'轻触任意卡背，每次翻开一张，不重复'}</p>`;
+      <div class="sp-below${next>=0&&(compact||listView||dim.h>1)?' sp-pin':''}">
+        ${next<0?`<span class="sp-hint">点牌面查看牌意或调整正逆位</span>`:
+          btn('sp-next',manual?'Cards':'Sparkle',`<span>${manual?'选':'抽'}第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next')}
+        ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
+      </div>`;
     statusLine();
   }
+  // Show the full question and reading without nested scrolling.
+  function fitText(field){
+    if(!field||!field.clientWidth)return;
+    const height=field.offsetHeight;
+    // Keep the document tall while measuring. WebKit otherwise clamps the
+    // scroll position to the temporarily collapsed field on every keystroke.
+    const parent=field.parentElement;
+    parent.style.minHeight=parent.offsetHeight+'px';
+    field.style.height='0';
+    const content=field.scrollHeight;
+    field.style.height=content+'px';
+    parent.style.minHeight='';
+    if(field.offsetHeight!==height&&field===document.activeElement&&field.selectionEnd===field.value.length){
+      const bottom=field.getBoundingClientRect().bottom;
+      const viewport=window.visualViewport;
+      const limit=(viewport?viewport.height+viewport.offsetTop:innerHeight)-(innerWidth<=760?82:24);
+      if(bottom>limit&&height<content)window.scrollBy(0,bottom-limit);
+    }
+  }
+  const resizeFields=()=>{
+    fitText($('#sp-question'));
+    fitText($('#sp-notes'));
+  };
+  let lastWidth=innerWidth;
+  window.addEventListener('resize',()=>{
+    if(lastWidth!==innerWidth){lastWidth=innerWidth;if($('#sp-question'))resizeFields()}
+  });
   function editor(){
-    app.innerHTML=`<div class="sp-workspace">
-      <div class="sp-table" id="sp-table"></div>
-      <section class="paper sp-sheet">
+    app.innerHTML=`<section class="sp-workspace" aria-labelledby="sp-heading">
+      <header class="sp-tools">
+        ${btn('sp-history','CaretLeft','牌阵列表','sp-back')}
+        <h1 id="sp-heading">${work.rev?'牌阵记录':'新建牌阵'}</h1>
+        <span id="sp-status" role="status"></span>
+        ${btn('sp-save','FloppyDisk','保存','primary','','id="sp-save"')}
+      </header>
+      <div class="sp-paper paper">
         <div class="sp-top">
-          <header><h1>牌阵记录</h1>${btn('sp-history','CaretLeft','返回列表')}${btn('sp-new','Plus','新建')}</header>
-          <label class="sp-meta sp-time">${icon('CalendarBlank',18)}<span>时间</span><input id="sp-time" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value="${esc(work.time)}"></label>
-          <label class="sp-meta sp-querent" for="sp-querent">${icon('Tag',18)}<span>问卜人</span><input id="sp-querent" name="querent" type="text" placeholder="输入姓名（选填）" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(querent(work))}"></label>
-          <label class="sp-caption" for="sp-question">${icon('MoonStars',18)}我的问题</label>
-          <textarea id="sp-question" placeholder="这次想问什么？" rows="2" maxlength="500">${esc(work.question)}</textarea>
+          <label class="sp-caption" for="sp-question">${icon('MoonStars',19)}占卜问题</label>
+          <textarea id="sp-question" name="question" placeholder="这次想问什么？" rows="1" maxlength="500"></textarea>
+          <div class="sp-details">
+            <label class="sp-meta sp-querent" for="sp-querent"><span>${icon('Tag',16)}问卜人</span>
+              <input id="sp-querent" name="querent" type="text" placeholder="输入姓名（选填）" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(querent(work))}"></label>
+            <label class="sp-meta sp-time" for="sp-time"><span>${icon('CalendarBlank',16)}时间</span>
+              <input id="sp-time" name="time" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value="${esc(work.time)}"></label>
+          </div>
         </div>
+        <div class="sp-table" id="sp-table"></div>
         <div class="sp-bottom">
-          <label class="sp-caption" for="sp-notes">${icon('Feather',18)}我的解读</label>
-          <textarea id="sp-notes" rows="4" maxlength="10000" placeholder="记下每个牌位的含义，以及它们之间的联系…">${esc(work.notes)}</textarea>
-          <footer>${btn('sp-delete','Trash','','round','删除这次牌阵','id="sp-remove"')}<span id="sp-status" role="status"></span>${btn('sp-save','FloppyDisk','保存牌阵','primary','','id="sp-save"')}</footer>
+          <label class="sp-caption" for="sp-notes">${icon('Feather',19)}我的解读</label>
+          <textarea id="sp-notes" name="notes" rows="4" maxlength="10000" placeholder="写下牌与问题的联系，或此刻的感受…"></textarea>
+          <footer>${btn('sp-new','Plus','新建牌阵')}${btn('sp-delete','Trash','删除记录','','删除这次牌阵','id="sp-remove"')}</footer>
         </div>
-      </section>
-    </div>`;
-    table();
+      </div>
+    </section>`;
+    $('#sp-question').value=work.question;
+    $('#sp-notes').value=work.notes;
+    table();resizeFields();
   }
   const exclusions=j=>new Set(work.cards.filter((item,k)=>item&&k!==j).map(item=>item.card));
   function pick(j){
@@ -192,7 +256,7 @@ const Spreads = (() => {
   }
   async function flip(button,j){
     const used=exclusions(j),pool=deck.filter(c=>!used.has(c.id));
-    const chosen=drawFromDeck(pool),hash=location.hash;
+    const chosen=drawFromDeck(pool),hash=location.hash,wasEditor=history.state?.spreadEditor;
     turning=true;
     work.cards[j]=chosen;mark(false);
     const saved=flush();
@@ -209,7 +273,7 @@ const Spreads = (() => {
     }finally{
       turning=false;table();
       $(`.sp-slot[data-index="${j}"]`).focus({preventScroll:true});
-      if(location.hash!==hash)go(...route());
+      if(location.hash!==hash||(wasEditor&&!history.state?.spreadEditor))go(...route());
     }
   }
   function cardActions(preview){
@@ -228,18 +292,25 @@ const Spreads = (() => {
     if(items.length===1&&images.length===3)[images[0],images[1]]=[images[1],images[0]];
     return `<span class="sp-fan" aria-hidden="true">${images.join('')}</span>`;
   }
+  // A completed draw and a written interpretation are different milestones.
+  const stage=e=>filled(e)<e.cards.length?'unfinished':e.notes.trim()?'done':'unread';
   function historyRow(e){
-    const n=filled(e),total=e.cards.length,name=querent(e);
-    const date=Number.isFinite(+dateOf(e.time.slice(0,10)))?format(e.time.slice(0,10))+' '+e.time.slice(11):'时间待填写';
+    const n=filled(e),total=e.cards.length,name=querent(e),state=stage(e);
+    const time=e.time?Number(e.time.slice(8,10))+' 日  '+e.time.slice(11):'时间待填写';
+    const status=drafts[e.id]?'待保存':state==='unfinished'?`未抽完 ${n}/${total}`:state==='unread'?'待解读':'';
+    const snippet=e.notes.trim();
     return `<button class="sp-entry" data-do="sp-open" data-id="${esc(e.id)}">
-      ${fan(e.cards)}
       <span class="sp-entry-text">
-        <span class="sp-entry-info"><time>${esc(date)}</time>
-          ${name?`<span class="sp-who" title="问卜人 · ${esc(name)}">${icon('Tag',14)}<bdi>${esc(name)}</bdi></span>`:''}</span>
+        <span class="sp-entry-info"><time>${esc(time)}</time>
+          ${name?`<span class="sp-who" title="问卜人 · ${esc(name)}">${icon('Tag',14)}<bdi>${esc(name)}</bdi></span>`:''}
+        </span>
         <strong>${esc(e.question.trim()||'未填写问题')}</strong>
-        <span class="sp-summary"><span>${esc(e.layout.name)}</span><span>${n}/${total} 张</span>
-          ${drafts[e.id]?'<em>待保存</em>':n<total?'<em>未抽完</em>':''}</span>
-      </span>${icon('CaretRight',18)}</button>`;
+        <span class="sp-summary"><span>${esc(e.layout.name)}</span>
+          ${status?`<em>${esc(status)}</em>`:`<span>${total} 张</span>`}
+        </span>
+        ${snippet?`<span class="sp-excerpt">${icon('Feather',14)}<span>${esc(snippet.slice(0,140))}</span></span>`:''}
+      </span>
+      ${fan(e.cards)}${icon('CaretRight',17)}</button>`;
   }
   function matches(e,q,term){
     const [y,m,d]=e.time.slice(0,10).split('-');
@@ -253,32 +324,66 @@ const Spreads = (() => {
     });
   }
   function showRows(all=historyRows()){
-    const q=query.trim().toLowerCase(),term=q.replace(/[\s·]/g,''),rows=all.filter(e=>
-      (!unfinished||filled(e)<e.cards.length)&&(!q||matches(e,q,term)));
-    $('#sp-count').textContent=(q||unfinished?'找到 ':'共 ')+rows.length+' 次';
-    $('[data-do="sp-unfinished"]').setAttribute('aria-pressed',unfinished);
-    $('#sp-results').innerHTML=rows.map(historyRow).join('')||
-      `<div class="sp-no-results"><p>${q?'没有匹配的牌阵':'所有牌阵都已抽完'}</p>
-        ${btn('sp-reset','','查看全部牌阵','textbtn')}</div>`;
+    const q=query.trim().toLowerCase(),term=q.replace(/[\s·]/g,'');
+    const matchesQuery=all.filter(e=>!q||matches(e,q,term));
+    const rows=filter==='all'?matchesQuery:matchesQuery.filter(e=>stage(e)===filter);
+    $('#sp-count').textContent=(q||filter!=='all'?'找到 ':'共 ')+rows.length+' 次';
+    for(const button of document.querySelectorAll('.sp-tabs button')){
+      const type=button.dataset.do.slice(3);
+      button.setAttribute('aria-pressed',type===filter);
+      $('span',button).textContent=type==='all'?matchesQuery.length:matchesQuery.filter(e=>stage(e)===type).length;
+    }
+    let month='';
+    $('#sp-results').innerHTML=rows.map(e=>{
+      const key=e.time.slice(0,7)||'pending';
+      if(key===month)return historyRow(e);
+      month=key;
+      const title=key==='pending'?'待补时间':key.slice(0,4)+' 年 '+Number(key.slice(5))+' 月';
+      return `<h2 class="sp-month">${esc(title)}</h2>`+historyRow(e);
+    }).join('')||`<div class="sp-no-results">${icon(q?'MagnifyingGlass':'CheckCircle',32)}
+      <p>${q?'没有找到匹配的记录':filter==='unfinished'?'牌阵都已抽完':'没有待解读的牌阵'}</p>
+      ${btn('sp-reset','','查看全部记录','textbtn')}</div>`;
+  }
+  function quickStarts(){
+    const start=(t,i)=>`<button class="sp-quick" data-do="sp-start" data-id="${esc(t.id||i)}">
+      ${diagram(t)}<span>${esc(t.name)}<small>${t.positions.length} 张${t.id?'':' · '+purposes[i]}</small></span>${icon('Plus',16)}</button>`;
+    const mine=Object.values(templates);
+    return `<aside class="paper sp-shortcuts" aria-label="从牌阵新建">
+      <h2>快速新建</h2>
+      ${mine.length?`<h3>我的牌阵</h3>${mine.map(start).join('')}<h3>经典牌阵</h3>`:''}
+      ${presets.map(start).join('')}
+      ${btn('sp-design','Plus','自建牌阵','secondary')}</aside>`;
   }
   function render(){
     readDrafts();
-    work=null;
+    const restore=work&&listAnchor;
+    listAnchor=null;work=null;
     const rows=historyRows();
-    if(!rows.length){query='';unfinished=false}
-    app.innerHTML=`<section id="sp-list" class="paper index" aria-labelledby="sp-list-title">
-      <header class="section-top"><h1 id="sp-list-title">牌阵记录</h1>
-        ${rows.length?'<span id="sp-count" role="status"></span>':''}
-        ${btn('sp-new','Plus','新建牌阵','primary')}</header>
-      ${rows.length?`<div class="sp-filters">
-        ${search(query,'搜姓名、问题或牌名','sp-search')}
-        ${btn('sp-unfinished','','未抽完','secondary','','aria-pressed="false"')}
-      </div><div id="sp-results"></div>`:`<div class="sp-empty">
-        ${fan([null,null,null])}
-        <h2>还没有牌阵记录</h2><p>新建牌阵，写下问题，选好牌阵后逐张抽牌。</p>
-      </div>`}
-    </section>`;
+    if(!rows.length){query='';filter='all'}
+    const tab=(type,title)=>btn('sp-'+type,'',title+'<span></span>','','','aria-pressed="false"');
+    app.innerHTML=`<div id="sp-list">
+      <section class="paper sp-archive" aria-labelledby="sp-list-title">
+        <header class="section-top"><h1 id="sp-list-title">牌阵记录</h1>
+          ${rows.length?'<span id="sp-count" role="status"></span>':''}
+          ${btn('sp-new','Plus','新建牌阵','primary')}</header>
+        ${rows.length?`<div class="sp-filters">
+          ${search(query,'搜问题、姓名、牌名或解读','sp-search')}
+          <div class="sp-tabs" role="group" aria-label="按进度筛选">
+            ${tab('all','全部')+tab('unfinished','未抽完')+tab('unread','待解读')}
+          </div>
+        </div><div id="sp-results"></div>`:`<div class="sp-empty">
+          ${fan([null,null,null])}
+          <h2>还没有牌阵记录</h2><p>新建牌阵，写下问题后就可以抽牌了。</p>
+        </div>`}
+      </section>${quickStarts()}</div>`;
     if(rows.length)showRows(rows);
+    if(restore)requestAnimationFrame(()=>{
+      // Never take focus back from a search the user has already started.
+      if(!$('#sp-list')||$('#sp-list').contains(document.activeElement))return;
+      const row=document.querySelector('.sp-entry[data-id="'+restore.id+'"]');
+      window.scrollTo(0,row?window.scrollY+row.getBoundingClientRect().top-restore.top:restore.y);
+      row?.focus({preventScroll:true});
+    });
   }
   function backToList(){
     close();
@@ -362,7 +467,26 @@ const Spreads = (() => {
     const {do:action,id,index,kind}=b.dataset,j=Number(index);
     if(view!=='spreads')return;
     switch(action){
-      case 'sp-mode':manual=kind==='pick';remember();table();break;
+      case 'sp-mode':
+        manual=kind==='pick';remember();table();
+        $('[data-do="sp-mode"][data-kind="'+kind+'"]').focus({preventScroll:true});break;
+      case 'sp-write':{
+        const notes=$('#sp-notes');
+        if(!work.notes.trim()||innerWidth>760)notes.focus({preventScroll:true});
+        notes.scrollIntoView({block:'start'});
+        break;
+      }
+      case 'sp-next':{
+        const j=work.cards.indexOf(null);
+        if(j<0)return;
+        const slot=$('.sp-slot[data-index="'+j+'"]');
+        if(manual)pick(j);
+        else{
+          slot.scrollIntoView({block:'nearest'});
+          await flip(slot,j);
+        }
+        break;
+      }
       case 'sp-view':listView=!listView;table();$('.sp-view').focus({preventScroll:true});break;
       case 'sp-slot':{
         if(work.cards[j])inspectSlot(j);
@@ -389,6 +513,12 @@ const Spreads = (() => {
         close();mark(false);table();await flush();break;
       case 'sp-replace':pick(selected);break;
       case 'sp-new':if(await flush())load(fresh(work?.layout));break;
+      case 'sp-start':{
+        const t=templates[id]||presets[+id];
+        if(t)load(fresh({name:t.name,positions:t.positions}));
+        break;
+      }
+      case 'sp-design':load(fresh());builder();break;
       case 'sp-layout':if(await flush())layouts();break;
       case 'sp-use':use(templates[id]||presets[+id]);break;
       case 'sp-switch':{
@@ -403,10 +533,11 @@ const Spreads = (() => {
         pop('删除这份模板？',`<p>已保存的牌阵记录不会改变。</p><div class="actions">${btn('sp-layout','','取消','secondary')}${btn('sp-do-drop','Trash','删除模板','danger')}</div>`);break;
       case 'sp-do-drop':await saveLayout(b,true);break;
       case 'sp-save':if(await flush())memo(savedStatus());break;
-      case 'sp-unfinished':unfinished=!unfinished;showRows();break;
-      case 'sp-reset':query=$('#sp-search').value='';unfinished=false;showRows();break;
+      case 'sp-all':case 'sp-unread':case 'sp-unfinished':
+        filter=filter===action.slice(3)?'all':action.slice(3);showRows();break;
+      case 'sp-reset':query=$('#sp-search').value='';filter='all';showRows();$('#sp-search').focus();break;
       case 'sp-history':if(await flush())backToList();break;
-      case 'sp-open':if(drafts[id]||records[id])load(copy(drafts[id]||records[id]),!!drafts[id]);break;
+      case 'sp-open':if(await flush()&&(drafts[id]||records[id]))load(copy(drafts[id]||records[id]),!!drafts[id]);break;
       case 'sp-delete':
         if(await flush())pop('删除这次牌阵？',`<p>${esc(work.time.replace('T',' '))} · ${esc(work.layout.name)}</p><p>本次问题、牌面和解读会一起删除。</p><div class="actions">${btn('close','','取消','secondary')}${btn('sp-remove','Trash','确认删除','danger')}</div>`);break;
       case 'sp-remove':{
@@ -440,6 +571,8 @@ const Spreads = (() => {
     else if(['sp-querent','sp-question','sp-time','sp-notes'].includes(t.id)){
       if(t.id==='sp-querent'&&!changed&&querent(work)===t.value.trim())return;
       work[t.id.slice(3)]=t.value;
+      if(t.tagName==='TEXTAREA')fitText(t);
+      if(t.id==='sp-notes')$('.sp-write').lastChild.textContent=t.value.trim()?'查看解读':'写解读';
       mark(!event.isComposing);
     }
   }
