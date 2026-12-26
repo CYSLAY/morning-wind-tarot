@@ -7,8 +7,10 @@ const Cloud = (() => {
   const {assert,parse}=SyncStore;
   const prefix=browserJournal?.name+':auth:'+project;
   let auth,account='',enabled=false,running,error='',last='',retryTimer,ready,auto=true,dirtyCloud=false;
+  let enrolling=false,writeSeq=0;
+  const creating=new Set();
   let conflicts=[],remote=new Map(),github,checking,starting=configured,verified=false;
-  const current=()=>({configured,enabled,last,auto,error,github,starting,verified,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
+  const current=()=>({configured,enabled,enrolling,last,auto,error,github,starting,verified,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
   const changed=()=>window.dispatchEvent(new Event('mw-status'));
   const storage={
     getItem:k=>localStorage.getItem(k),removeItem:k=>localStorage.removeItem(k),
@@ -23,15 +25,19 @@ const Cloud = (() => {
   };
   const message=e=>e?.safe?e.message:'暂时无法连接云端，本机记录已保留。请联网后重试。';
   const enabledKey=()=>prefix+':enabled:'+account;
+  const consent=who=>assert(who===account&&['pending','yes'].includes(localStorage.getItem(enabledKey())),'同步已关闭。');
+  function preferences(){
+    const choice=localStorage.getItem(enabledKey());
+    enabled=choice==='yes';
+    enrolling=choice==='pending';
+    last=localStorage.getItem(enabledKey()+':last')||'';
+    auto=enrolling||localStorage.getItem(enabledKey()+':auto')!=='no';
+  }
   function sessionChanged(session){
     const next=session?.user?.id?project+'/'+session.user.id:'';
     if(account===next)return;
-    account=next;enabled=false;verified=false;last='';conflicts=[];remote.clear();error='';dirtyCloud=false;
-    if(account){
-      enabled=localStorage.getItem(enabledKey())==='yes';
-      last=localStorage.getItem(enabledKey()+':last')||'';
-      auto=localStorage.getItem(enabledKey()+':auto')!=='no';
-    }
+    account=next;enabled=enrolling=false;verified=false;last='';conflicts=[];remote.clear();error='';dirtyCloud=false;
+    if(account)preferences();
     changed();
   }
   async function init(){
@@ -60,9 +66,9 @@ const Cloud = (() => {
       const {data}=await auth.getSession();
       sessionChanged(data?.session);
       auth.onAuthStateChange((_event,s)=>{if((s?.user?.id?project+'/'+s.user.id:'')!==account){sessionChanged(s);schedule(250)}});
-      if(enabled)SyncStore.checkOwner(await SyncStore.binding(),account);
+      if(enabled||enrolling)SyncStore.checkOwner(await SyncStore.binding(),account);
       if(callback&&!code&&(here.searchParams.has('error')||here.hash.includes('error=')))error='GitHub 登录未完成。';
-    }catch(e){enabled=false;error=message(e);authorized=''}
+    }catch(e){enabled=enrolling=false;error=message(e);authorized=''}
     starting=false;changed();
     if(callback&&document.querySelector('#nav button')&&!modal.open)settings();
     return authorized;
@@ -94,21 +100,32 @@ const Cloud = (() => {
   async function logout(){
     if(running)await running;
     localStorage.removeItem(enabledKey());clearTimeout(retryTimer);
-    enabled=false;
+    enabled=enrolling=false;
     try{await auth.signOut({scope:'local'})}finally{
       localStorage.removeItem(prefix);sessionChanged(null);changed();
     }
   }
   async function rpc(who,name,body={}){
     assert(who&&who===account,'请先登录原来的 GitHub 账号。');
-    const session=(await auth.getSession()).data?.session;
+    let deadline;
+    const result=await Promise.race([auth.getSession(),new Promise((_,reject)=>{
+      deadline=setTimeout(()=>reject(Error('session timed out')),15000);
+    })]).finally(()=>clearTimeout(deadline));
+    const session=result.data?.session;
     assert(session?.access_token&&project+'/'+session.user.id===who&&who===account,'登录已过期，请重新登录。');
+    consent(who);
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
     try{
+      const payload=JSON.stringify(body);
       const r=await fetch(config.url+'/rest/v1/rpc/mw_'+name,{method:'POST',cache:'no-store',credentials:'omit',
+        keepalive:name==='put'&&payload.length<16000,
         referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal,
         headers:{'Content-Type':'application/json',apikey:config.key,Authorization:'Bearer '+session.access_token},
-        body:JSON.stringify(body)});
+        body:payload});
+      if(r.status===403&&who===account&&enrolling){
+        if(localStorage.getItem(enabledKey())==='pending')localStorage.removeItem(enabledKey());
+        enrolling=false;
+      }
       assert(r.status!==403,'账号与本机日记不符，请使用原来的 GitHub 账号。');
       assert(r.status!==401,'登录已过期，请重新登录。');
       assert(r.ok,'云端暂时不可用，本机记录已保留。请稍后重试。');
@@ -118,27 +135,56 @@ const Cloud = (() => {
     }finally{clearTimeout(timer)}
   }
   function equal(a,b){return JSON.stringify(a)===JSON.stringify(b)}
-  async function put(who,key,rev,value){
+  async function put(who,key,rev,value,allowConflict=false){
     const result=await rpc(who,'put',{p_key:key,p_rev:rev,p_value:value});
-    assert(result?.ok&&result.row?.key===key,'云端已更新，请重新同步后核对。');
+    assert(typeof result?.ok==='boolean'&&result.row?.key===key,'无法核实云端写入，请重试。');
     const item=parse(result.row);
+    // Another tab can finish the same upload before this response arrives.
+    if(!result.ok&&!(item.rev===rev+1&&equal(item.value,value))){
+      if(allowConflict)return null;
+      assert(false,'云端已更新，请重新同步后核对。');
+    }
     assert(item.rev>=rev&&equal(item.value,value),'无法核实云端写入，请重试。');
     return item;
   }
-  async function merge(who,first){
+  // A fresh local day can be inserted before a slow pull. The server only
+  // accepts revision zero if this date has never existed, even as a deletion.
+  async function sendNewDay(who,key){
+    const {rows,bases}=await SyncStore.snapshot(who);
+    const row=rows.get(key);
+    if(!row?.value||row.rev!==1||bases.has(key)||!auto||!enabled)return;
+    const saved=await put(who,key,0,row.value,true);
+    if(saved)await SyncStore.commit(who,[{localRev:row.rev,baseRev:0,remote:saved}]);
+    // The regular merge below still checks for conflicts, intervening edits
+    // and changes on other devices, even after a successful insert.
+  }
+  async function merge(who,first,sequence){
     SyncStore.checkOwner(await SyncStore.binding(),who);
+    assert(who===account);
+    if(first&&!enabled&&!enrolling){
+      // Only an explicit opt-in for this account survives a lost first pull.
+      localStorage.setItem(enabledKey(),'pending');
+      enrolling=true;auto=true;
+    }
+    if(creating.size)await Promise.all(creating);
     const result=await rpc(who,'pull');
     assert(Array.isArray(result),'云端返回异常，请稍后重试。');
     const cloud=new Map();
     for(const data of result){
       const item=parse(data);assert(!cloud.has(item.key));cloud.set(item.key,item);
     }
+    consent(who);
     const {rows,bases}=await SyncStore.snapshot(who,first);
+    // A new day's insert may already be ahead of this pull. Start again
+    // with fresh revisions rather than treating the old snapshot as a rollback.
+    if(!first&&sequence!==writeSeq){dirtyCloud=true;return}
     for(const [key,base] of bases){
       assert(rows.has(key)&&cloud.get(key)?.rev>=base.rev,'部分记录缺失或版本回退，已停止合并。请先核对备份。');
     }
-    assert(who===account);
-    if(first){enabled=true;auto=true;localStorage.setItem(enabledKey(),'yes');localStorage.removeItem(enabledKey()+':auto')}
+    consent(who);
+    if(first){
+      enabled=true;enrolling=false;auto=true;localStorage.setItem(enabledKey(),'yes');localStorage.removeItem(enabledKey()+':auto');
+    }
     const pending=[],review=[],uploads=[];
     // Both sides are normalized with identical field order. Do not use wall clocks
     // for conflict decisions, especially after editing offline or travelling.
@@ -166,7 +212,7 @@ const Cloud = (() => {
     }
     assert(account===who);
     remote=cloud;conflicts=review;
-    if(stale){dirtyCloud=true;schedule(500)}
+    dirtyCloud=!!stale||sequence!==writeSeq;
     if(!stale&&!dirtyCloud&&!review.length){
       verified=true;last=new Date().toISOString();localStorage.setItem(enabledKey()+':last',last);
     }
@@ -175,20 +221,40 @@ const Cloud = (() => {
   // Only one merge per tab. IndexedDB guards other tabs; RPC CAS guards devices.
   async function sync(first=false){
     await ready;
-    if(!configured||!account||(!enabled&&!first))return false;
+    if(!configured||!account||(!enabled&&!first&&!enrolling))return false;
     if(running)return running;
-    const who=account;
-    error='';dirtyCloud=false;
-    running=merge(who,first).then(()=>true).catch(e=>{
+    const who=account,sequence=writeSeq;
+    clearTimeout(retryTimer);error='';
+    running=merge(who,first||enrolling,sequence).then(()=>true).catch(e=>{
       if(account===who)error=message(e);
       return false;
-    }).finally(()=>{running=null;changed();if(dirtyCloud&&!error)schedule(750)});
+    }).finally(()=>{running=null;changed();if(dirtyCloud&&(!error||sequence!==writeSeq))schedule(100)});
     changed();return running;
   }
+  // Let an in-flight download populate the empty day before a tap can draw
+  // again. Keep the local journal usable even when the connection stalls.
+  async function waitForIncoming(){
+    if(!configured||!navigator.onLine||(!starting&&!running))return;
+    let timer;
+    try{
+      await Promise.race([
+        (async()=>{await ready;if(running)await running})(),
+        new Promise(resolve=>{timer=setTimeout(resolve,2500)})
+      ]);
+    }catch{}finally{clearTimeout(timer)}
+  }
+  function dayStatus(entry){
+    if(!enabled&&!enrolling)return starting?'正在核对…':'仅存本机';
+    const key='entries/'+entry.date;
+    if(conflicts.some(c=>c.key===key))return '两端待核对';
+    const saved=remote.get(key)?.value;
+    if(verified&&!error&&saved&&['card','reversed','events','reflection'].every(k=>saved[k]===entry[k]))return '已同步';
+    return '已存本机，待同步';
+  }
   function schedule(ms=1300){
-    if(!enabled||!auto||!account)return;
+    if((!enabled&&!enrolling)||!auto||!account)return;
     clearTimeout(retryTimer);
-    retryTimer=setTimeout(()=>{if(auto&&enabled)sync()},ms);
+    retryTimer=setTimeout(()=>{if(auto&&(enabled||enrolling))sync()},ms);
   }
   function toggle(){
     auto=!auto;localStorage.setItem(enabledKey()+':auto',auto?'yes':'no');changed();
@@ -229,19 +295,38 @@ const Cloud = (() => {
     ready=init();
     ready.then(authorized=>{
       if(authorized&&authorized===account&&!enabled)return sync(true);
-      if(enabled&&auto)return sync();
+      if((enabled||enrolling)&&auto)return sync();
     }).catch(e=>{starting=false;error=message(e);changed()});
-    window.addEventListener('mw-write',()=>{
-      if(!enabled)return;
+    window.addEventListener('mw-write',event=>{
+      // Notify sibling tabs without putting any journal content in Web Storage.
+      try{localStorage.setItem(prefix+':change',Date.now()+'-'+Math.random())}catch{}
+      if(!enabled&&!enrolling)return;
+      writeSeq++;
       dirtyCloud=true;changed();
-      if(auto&&document.hidden)sync();else schedule(600);
+      const {key,rev}=event.detail||{};
+      const newDay=rev===1&&key?.startsWith('entries/');
+      if(newDay&&auto&&enabled&&verified&&!remote.has(key)){
+        // A background pull must not delay an insert when the user closes
+        // the page. On failure the normal merge still has the durable row.
+        const job=sendNewDay(account,key).catch(()=>{}).finally(()=>creating.delete(job));
+        creating.add(job);
+      }
+      if(auto&&(document.hidden||newDay))sync();else schedule(600);
     });
+    window.addEventListener('storage',event=>{
+      if(event.key===prefix+':change'&&(enabled||enrolling)){
+        writeSeq++;dirtyCloud=true;changed();schedule(900);return;
+      }
+      if(!account||![enabledKey(),enabledKey()+':auto'].includes(event.key))return;
+      preferences();verified=false;changed();schedule(650);
+    });
+    window.addEventListener('pagehide',()=>{if(dirtyCloud&&auto)sync()});
     window.addEventListener('online',()=>schedule(150));
     window.addEventListener('focus',()=>schedule(300));
     window.addEventListener('pageshow',e=>{if(e.persisted)schedule(50)});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(200);else if(dirtyCloud&&auto)sync()});
-    setInterval(()=>{if(enabled&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},15000);
+    setInterval(()=>{if((enabled||enrolling)&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},15000);
   }
-  return {start,status:current,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
+  return {start,status:current,dayStatus,waitForIncoming,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
     conflicts:()=>conflicts,rows:()=>[...remote.values()]};
 })();

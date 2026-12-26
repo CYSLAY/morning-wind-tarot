@@ -27,7 +27,7 @@ const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
 const blank = date=>({date,card:null,reversed:false,events:'',reflection:'',rev:0});
 const same = (a,b)=>a && b && ['date','card','reversed','events','reflection'].every(k=>a[k]===b[k]);
 let day=today(), month=day.slice(0,7), view='day', journal={}, entry=blank(day);
-let local=false,phoneUrl=null,ready=false,historyQuery='',lastToday=day;
+let local=false,phoneUrl=null,ready=false,historyQuery='',lastToday=day,fixedDate=false;
 let busy=null,timer,toastTimer,editSeq=0,saveFailed=false,composing=false,clash=false;
 let picker,library={q:'',group:'全部'},inspect,viewer;
 const dirty=()=>!!entry.card&&!same(entry,journal[day]);
@@ -74,7 +74,8 @@ function status(){
   if(browserJournal)CloudUI.updateBadge();
   let spot=$('#status');if(!spot)return;
   $('[data-do="save"]').disabled=!!busy;
-  const label=clash?'需要核对另一份记录':saveFailed?'未能保存，请重试':busy?'保存中…':dirty()?'有未保存的修改':noteSaved()?'已保存':'已记录牌面';
+  const label=clash?'需要核对另一份记录':saveFailed?'未能保存，请重试':busy?'保存中…':dirty()?'有未保存的修改':
+    browserJournal&&Cloud.status().configured?Cloud.dayStatus(entry):noteSaved()?'已保存':'已记录牌面';
   spot.innerHTML=icon(saveFailed||clash?'WarningCircle':dirty()||busy?'PencilLine':'CheckCircle',17)+label;
   spot.classList.toggle('failed',saveFailed||clash);
 }
@@ -222,16 +223,25 @@ async function draw(){
   desk.setAttribute('aria-busy','true');
   button.setAttribute('aria-disabled','true');
   const caption=$('.tap-hint span');
-  caption.textContent='正在翻牌…';
   let result,existing=false;
   try{
-    // A creation with rev=0 cannot replace an entry from another device.
-    const candidate={...blank(selected),...drawFromDeck()};
-    try{
-      result=await api('entries/'+selected,'PUT',candidate);
-    }catch(e){
-      if(e.status!==409||!e.current)throw e;
-      result=e.current;existing=true;
+    if(browserJournal){
+      caption.textContent='正在核对当天的记录…';
+      await Cloud.waitForIncoming();
+      // refresh() defers screen changes while the card is turning.
+      result=(await api('state')).entries[selected];
+      existing=!!result;
+    }
+    if(!existing){
+      caption.textContent='正在翻牌…';
+      // A creation with rev=0 cannot replace an entry from another device.
+      const candidate={...blank(selected),...drawFromDeck()};
+      try{
+        result=await api('entries/'+selected,'PUT',candidate);
+      }catch(e){
+        if(e.status!==409||!e.current)throw e;
+        result=e.current;existing=true;
+      }
     }
     journal[selected]=result;
     if(!existing)await turnCard(button,result);
@@ -292,16 +302,19 @@ function drawDay(){
   }
   status();
 }
-async function go(where,date=day){
+async function go(where,date=day,explicit=false){
   if(turning||!(await flush())||turning)return;
   if(view==='spreads'&&!await Spreads.flush())return;
-  if(date>today())return;
+  const now=today();
+  if(date>now)return;
+  lastToday=now;
+  if(where==='day')fixedDate=explicit||date!==now;
   const changedDay=day!==date;
   if(changedDay){day=date;loadEntry()}
-  if(where==='history'&&view!=='history'){month=day.slice(0,7);historyQuery=''}
+  if(where==='history'&&view!=='history'){month=(fixedDate?day:now).slice(0,7);historyQuery=''}
   if(where==='library'&&view!=='library')library={q:'',group:'全部'};
   view=where;close();render();window.scrollTo(0,0);
-  const dest=where==='day'?(date===today()?'':'#'+date):'#'+where;
+  const dest=where==='day'?(fixedDate?'#'+date:''):'#'+where;
   if(location.hash!==dest)history.pushState(null,'',location.pathname+dest);
 }
 function render(){
@@ -548,6 +561,10 @@ function dismiss(){
 }
 async function act(b){
   if(!ready||turning)return;
+  // A tap on resume can arrive before focus, visibilitychange or the next poll.
+  const previous=day,hadCard=!!entry.card;
+  rollDate();
+  if(day!==previous&&!b.isConnected&&(hadCard||entry.card))return;
   const {do:action,id,index,rev}=b.dataset;
   const picking=modal.classList.contains('picker');
   if(action.startsWith('sp-'))return Spreads.act(b);
@@ -556,8 +573,8 @@ async function act(b){
     case 'close':dismiss();break;
     case 'save':await save(true);break;
     case 'day':case 'today':await go('day',today());break;
-    case 'prev':case 'next':await go('day',shift(day,action==='prev'?-1:1));break;
-    case 'date':await go('day',b.dataset.day);break;
+    case 'prev':case 'next':await go('day',shift(day,action==='prev'?-1:1),true);break;
+    case 'date':await go('day',b.dataset.day,true);break;
     case 'spreads':case 'history':case 'library':await go(action);break;
     case 'thisMonth':case 'prevMonth':case 'nextMonth':{
       const d=dateOf(month+'-01');d.setMonth(d.getMonth()+(action==='prevMonth'?-1:1));
@@ -666,8 +683,32 @@ document.addEventListener('keydown',e=>{
 let refreshing=false;
 modal.addEventListener('close',()=>refresh());
 const editing=()=>turning||dirty()||busy||Spreads.pending()||(modal.open&&!modal.classList.contains('settings'));
+// Only the live Today view follows midnight. Calendar selections, explicit
+// links and an edit already in progress stay with their original local date.
+function rollDate(){
+  const now=today();
+  if(now===lastToday)return;
+  if(view==='day'){
+    const writing=document.activeElement?.matches('textarea')||composing;
+    if(day<now&&!fixedDate&&(writing||turning||dirty()||busy||modal.open&&modal.classList.contains('picker'))){
+      fixedDate=true;
+      history.replaceState(history.state,'','#'+day);
+    }
+    if(writing||editing())return;
+    if(fixedDate&&day>now)history.replaceState(history.state,'',location.pathname+location.search);
+    if(!fixedDate||day>now){fixedDate=false;day=now;loadEntry()}
+    drawDay();
+  }else if(view==='history'){
+    const currentMonth=now.slice(0,7);
+    if(month===lastToday.slice(0,7)||month>currentMonth)month=currentMonth;
+    calendar();timeline();
+  }
+  lastToday=now;
+}
 async function refresh(){
-  if(!ready||refreshing||editing()||document.hidden)return;
+  if(!ready||document.hidden)return;
+  rollDate();
+  if(refreshing||editing()||lastToday!==today())return;
   const seq=editSeq;
   refreshing=true;
   try{
@@ -679,9 +720,7 @@ async function refresh(){
     if(totals)totals.textContent=recordTotals();
     const changed=journal[day]?.rev!==old[day]?.rev;
     if(changed)loadEntry();
-    if(view==='day'&&lastToday!==today()&&day===lastToday&&!document.activeElement.matches('textarea')){
-      lastToday=today();day=lastToday;loadEntry();drawDay();
-    }else if(view==='day'&&changed){
+    if(view==='day'&&changed){
       drawDay();memo('已载入另一端的修改');
     }else if(view==='history'&&JSON.stringify(journal)!==JSON.stringify(old)){
       calendar();timeline();
@@ -695,13 +734,14 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden && dirty() && !clash)save();else if(!document.hidden)refresh();
 });
 window.addEventListener('focus',refresh);
+window.addEventListener('pageshow',e=>{if(e.persisted)refresh()});
 window.addEventListener('beforeunload',e=>{
   if(ready&&(dirty()||Spreads.pending())){keepDraft();e.preventDefault();e.returnValue=''}
 });
 function route(){
   const dest=location.hash.slice(1);
   if(['spreads','history','library'].includes(dest))return [dest,today()];
-  if(/^\d{4}-\d{2}-\d{2}$/.test(dest)&&dest>='0001-01-01'&&dest<=today()&&iso(dateOf(dest))===dest)return ['day',dest];
+  if(/^\d{4}-\d{2}-\d{2}$/.test(dest)&&dest>='0001-01-01'&&dest<=today()&&iso(dateOf(dest))===dest)return ['day',dest,true];
   return ['day',today()];
 }
 window.addEventListener('popstate',()=>{
@@ -721,7 +761,7 @@ async function start(){
     });
     journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
     Cloud.start();
-    Spreads.update(state);ready=true;[view,day]=route();month=day.slice(0,7);loadEntry();render();
+    Spreads.update(state);ready=true;[view,day,fixedDate=false]=route();lastToday=today();month=day.slice(0,7);loadEntry();render();
   }catch(err){
     console.error(err);ready=false;
     app.innerHTML=`<div class="paper loading" role="alert"><p>${esc(err.message)}</p><button type="button" class="primary">重新打开</button></div>`;
@@ -730,6 +770,12 @@ async function start(){
 }
 try{theme(localStorage.getItem('mw-star-paper')||'dark')}catch{theme('dark')}
 setInterval(refresh,10000);
+function watchMidnight(){
+  const next=new Date();
+  next.setHours(24,0,0,50);
+  setTimeout(()=>{watchMidnight();refresh()},Math.max(50,next.getTime()-Date.now()));
+}
+watchMidnight();
 start();
 if(browserJournal&&'serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('./offline.js').catch(()=>{}),{once:true});

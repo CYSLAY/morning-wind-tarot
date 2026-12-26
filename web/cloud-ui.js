@@ -14,6 +14,8 @@ const CloudUI=(()=>{
     if(!s.login)return title+warning+'<p>手机和电脑请用同一 GitHub 账号。登录后会先备份本机内容，再自动合并每日记录、牌阵记录和自建牌阵。有冲突时由你选择。</p>'+
       '<div class="actions">'+button('login','使用 GitHub 登录并同步','primary')+'</div>';
     const exit=button('logout','退出登录','cloud-link');
+    if(s.enrolling)return title+warning+'<p>'+(s.busy?'正在合并本机和云端的记录…':'首次同步未完成，本机记录已保留。联网后会自动重试。')+'</p>'+
+      '<div class="actions">'+button('sync','立即重试','primary','',s.busy?'disabled':'')+exit+'</div>';
     if(!s.enabled)return title+warning+'<p>开启后会先备份本机日记，再与 Supabase 逐条合并。两边内容不同的记录由你选择保留哪份。</p>'+
       '<div class="actions">'+button('enable',s.busy?'正在核对…':'开启同步并合并','primary','',s.busy?'disabled':'')+exit+'</div>';
     const status=s.busy?'同步中…':s.error?'同步未完成':s.conflicts?s.conflicts+' 条记录待核对':
@@ -29,7 +31,7 @@ const CloudUI=(()=>{
     const s=Cloud.status(),badge=$('#sync-state');
     if(badge){
       const label=dirty()||Spreads.pending()?'待保存':s.starting?'连接中':s.error?'同步失败':s.conflicts?'待核对':
-        s.busy?'同步中':!s.login?'登录同步':!s.enabled?'开启同步':
+        s.busy||s.enrolling?'同步中':!s.login?'登录同步':!s.enabled?'开启同步':
         s.pending?'待同步':!s.auto?'手动同步':s.verified?'已同步':'同步中';
       if(badge.textContent===label)return;
       const glyph=s.error||s.conflicts?'WarningCircle':label==='已同步'?'CloudCheck':'ArrowsClockwise';
@@ -38,7 +40,7 @@ const CloudUI=(()=>{
     }
   }
   function update(){
-    updateBadge();
+    if($('#status'))status();else updateBadge();
     const spot=$('#cloud-panel');
     if(spot)spot.innerHTML=panel();
   }

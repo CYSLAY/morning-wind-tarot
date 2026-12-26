@@ -78,10 +78,21 @@ function mock(){
     const proc=url.pathname.slice('/rest/v1/rpc/'.length);
     assert.equal(url.pathname,'/rest/v1/rpc/'+proc);
     assert.equal(req.method(),'POST');
-    calls.push({device,proc,account});
-    if(account!==owner)return send({code:'42501',message:'not allowed'},403);
     const {p_key:key,p_rev:rev,p_value:value}=req.postDataJSON()||{};
-    if(proc==='mw_pull')return send([...logs.keys()].filter(key=>key!==device.omit).map(latest));
+    calls.push({device,proc,account,key,rev});
+    if(account!==owner)return send({code:'42501',message:'not allowed'},403);
+    if(proc==='mw_pull'){
+      if(device.failNextPull){
+        device.failNextPull=false;
+        return send({message:'temporary outage'},503);
+      }
+      if(device.holdPull){
+        device.pullHeld=true;
+        await device.holdPull;
+        if(device.closed)return; // The page was intentionally closed with the request in flight.
+      }
+      return send([...logs.keys()].filter(key=>key!==device.omit).map(latest));
+    }
     if(proc==='mw_history')return send([...(logs.get(key)||[])].reverse());
     assert.equal(proc,'mw_put');
     const current=latest(key);
@@ -97,8 +108,8 @@ function mock(){
   return {handle,latest,errors,calls,logs};
 }
 
-async function client(browser,server,width,rows,signedIn=true){
-  const ctx=await browser.newContext({viewport:{width,height:840},serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
+async function client(browser,server,width,rows,signedIn=true,schema=2){
+  const ctx=await browser.newContext({viewport:{width,height:840},hasTouch:width<500,serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
   const device={offline:false};
   await ctx.route('**/*',r=>server.handle(r,device).catch(err=>{
     server.errors.push(err.message);return r.abort().catch(()=>{});
@@ -108,12 +119,12 @@ async function client(browser,server,width,rows,signedIn=true){
   p.on('pageerror',e=>server.errors.push(e.message));
   // Seed the exact previous browser schema before any new application code runs.
   await p.goto(base+'moon.svg');
-  await p.evaluate(({db,rows,authKey,owner,signedIn})=>{
+  await p.evaluate(({db,rows,authKey,owner,signedIn,schema})=>{
     if(signedIn)localStorage.setItem(authKey,JSON.stringify(owner));
     return new Promise((resolve,reject)=>{
-      const r=indexedDB.open(db,2);
+      const r=indexedDB.open(db,schema);
       r.onupgradeneeded=()=>{
-        for(const name of ['days','spreads','templates']){
+        for(const name of schema===1?['days']:['days','spreads','templates']){
           const store=r.result.createObjectStore(name,{keyPath:name==='days'?'date':'id'});
           for(const row of rows[name]||[])store.put(row);
         }
@@ -121,7 +132,7 @@ async function client(browser,server,width,rows,signedIn=true){
       r.onsuccess=()=>{r.result.close();resolve()};
       r.onerror=()=>reject(r.error);
     });
-  },{db,rows,authKey,owner,signedIn});
+  },{db,rows,authKey,owner,signedIn,schema});
   await p.goto(base+'#spreads');
   await p.waitForSelector('#sp-list');
   const click=action=>p.locator('[data-do="'+action+'"]').first().click();
@@ -302,10 +313,164 @@ async function sameDay(browser){
   console.log('Automatic desktop → phone deep link, reversed calendar thumbnail and foreground return edit passed');
 }
 
-async function waitUntil(condition,label){
+async function retryEnrollment(browser){
+  const server=mock(),date='2025-12-26',key='entries/'+date;
+  const legacy={...old,date,...day,events:'26 日旧版记录'};
+  const pc=await client(browser,server,1280,{days:[legacy]},false,1);
+  const phone=await client(browser,server,390,{days:[{...old,date:'2025-12-25',...day}]});
+  // A session alone is not consent, even after a reload and a network change.
+  await phone.p.reload();
+  await phone.p.waitForFunction(()=>Cloud.status().login&&!Cloud.status().starting);
+  await phone.p.evaluate(()=>window.dispatchEvent(new Event('online')));
+  pc.device.failNextPull=true;
+  await pc.settings();
+  await pc.p.getByRole('button',{name:'使用 GitHub 登录并同步'}).click();
+  await waitUntil(()=>!pc.device.failNextPull,'first authorized pull');
+  await pc.p.waitForFunction(()=>Cloud.status().login&&!Cloud.status().busy);
+  assert.deepEqual((await pc.state()).entries[date],legacy);
+  // Lose the original callback tab's JS state. No second click or manual sync.
+  await pc.p.reload();
+  await pc.p.waitForSelector('#sync-state.synced');
+  assert.ok(server.calls.filter(c=>c.device===pc.device&&c.proc==='mw_pull').length>=2);
+  assert.equal(server.logs.get(key)?.length,1,'the legacy day must upload exactly once');
+  assert.deepEqual(server.latest(key).value,{...day,events:legacy.events});
+  assert.deepEqual((await pc.p.evaluate(()=>SyncStore.backup())).rows.map(r=>r.key),[key]);
+  assert.equal(server.calls.filter(c=>c.device===phone.device).length,0,'no implicit enrollment on a second device');
+  await phone.enable();
+  await phone.p.goto(base+'?v=45#'+date);
+  await phone.p.waitForSelector('#sync-state.synced');
+  assert.equal(await phone.p.inputValue('#events'),legacy.events);
+  assert.equal(await phone.p.getByRole('button',{name:'放大月亮逆位'}).count(),1);
+  assert.equal(server.logs.get(key).length,1);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('One failed first pull, v1 day recovery after reload and independent phone consent passed');
+}
+
+async function drawAndClose(browser,pulling=false){
+  const server=mock(),date='2025-12-26',key='entries/'+date;
+  const pc=await client(browser,server,1280,{}),phone=await client(browser,server,390,{});
+  await pc.enable();await phone.enable();
+  await pc.p.goto(base+'?v=45#'+date);
+  await pc.p.waitForSelector('#sync-state.synced');
+  // Playwright's intercepted network request does not expose the Fetch keepalive flag.
+  // Observe just that option at the page boundary, leaving all HTTP handling in mock().
+  await pc.p.evaluate(()=>{
+    const original=window.fetch;
+    window.putKeepalive=[];
+    window.fetch=function(input,init){
+      if(String(input?.url||input).endsWith('/rpc/mw_put')){
+        window.putKeepalive.push(init?.keepalive??input?.keepalive??false);
+      }
+      return original.call(this,input,init);
+    };
+  });
+  let release;
+  pc.device.holdPull=new Promise(resolve=>{release=resolve});
+  let drawn;
+  try{
+    if(pulling){
+      await pc.p.evaluate(()=>{void Cloud.sync()});
+      await waitUntil(()=>pc.device.pullHeld,'desktop pull in flight');
+    }
+    await pc.p.locator('.big-card.back').click();
+    await waitUntil(()=>server.latest(key),'draw must upload without waiting for a full pull',4000);
+    drawn=(await pc.state()).entries[date];
+    const {card,reversed}=drawn;
+    assert.deepEqual(server.latest(key).value,{card,reversed,events:'',reflection:''});
+    const puts=server.calls.filter(c=>c.device===pc.device&&c.proc==='mw_put');
+    assert.deepEqual(puts.map(c=>[c.key,c.rev]),[[key,0]],'the newly drawn card is a create only');
+    assert.deepEqual(await pc.p.evaluate(()=>window.putKeepalive),[true]);
+    await pc.p.close();
+    pc.device.closed=true;
+  }finally{release()}
+  // On the first run, tap while the phone still has an empty local day.
+  if(!pulling)phone.device.holdPull=new Promise(resolve=>{release=resolve});
+  try{
+    await phone.p.goto(base+'?v=45#'+date);
+    if(!pulling){
+      await waitUntil(()=>phone.device.pullHeld,'phone initial pull in flight');
+      await phone.p.evaluate(()=>{drawFromDeck=()=>{throw Error('a downloaded day must not be redrawn')}});
+      await phone.p.locator('.big-card.back').tap();
+      await new Promise(resolve=>setTimeout(resolve,200));
+      assert.equal((await phone.state()).entries[date],undefined,'wait for the original card before drawing');
+    }
+  }finally{if(!pulling)release()}
+  await phone.p.waitForSelector('#sync-state.synced');
+  await phone.p.locator('.big-card:not(.back) .art').waitFor();
+  const received=(await phone.state()).entries[date];
+  assert.equal(received.card,drawn.card);assert.equal(received.reversed,drawn.reversed);
+  assert.equal(await phone.p.locator('.big-card .art.reverse').count(),Number(drawn.reversed));
+  assert.equal(await phone.p.innerText('#status'),'已同步');
+  assert.equal(server.calls.filter(c=>c.device===phone.device&&c.proc==='mw_put').length,0);
+  assert.equal(server.logs.get(key).length,1,'the receiving device must not duplicate the draw');
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('Keepalive draw and close, '+(pulling?'desktop pull already running':'phone tap during initial pull')+' passed');
+}
+
+async function competingDraw(browser){
+  const server=mock(),date='2025-12-26',key='entries/'+date;
+  const pc=await client(browser,server,1280,{}),phone=await client(browser,server,390,{});
+  await pc.enable();await phone.enable();
+  await pc.p.goto(base+'?v=45#'+date);
+  await pc.p.waitForSelector('#sync-state.synced');
+  // The desktop still shows a blank day when the phone commits a different card.
+  await phone.write(key,{...day,rev:0});
+  await waitUntil(()=>server.latest(key),'phone draw before desktop draw');
+  // Keep this test deterministic without altering the app's random draw in drawAndClose().
+  await pc.p.evaluate(id=>{
+    const random=drawFromDeck;
+    drawFromDeck=()=>random(deck.filter(c=>c.id!==id));
+  },day.card);
+  await pc.p.locator('.big-card.back').click();
+  await pc.p.locator('.big-card:not(.back) .art').waitFor();
+  const drawn=(await pc.state()).entries[date];
+  assert.notEqual(drawn.card,day.card);
+  await pc.p.waitForFunction(()=>!Cloud.status().busy&&Cloud.status().conflicts===1);
+  assert.equal(await pc.p.innerText('#status'),'两端待核对');
+  await pc.settings();await pc.click('cloud-review');
+  await pc.p.locator('dialog.cloud-log .compare').nth(1).waitFor();
+  const [conflict]=await pc.p.evaluate(()=>Cloud.conflicts());
+  assert.equal(conflict.key,key);assert.equal(conflict.l.value.card,drawn.card);
+  assert.deepEqual(conflict.r.value,day);
+  assert.deepEqual((await pc.state()).entries[date],drawn);
+  const attempts=server.calls.filter(c=>c.device===pc.device&&c.proc==='mw_put');
+  assert.deepEqual(attempts.map(c=>[c.key,c.rev]),[[key,0]],'only an insert with revision zero may be attempted');
+  assert.deepEqual(server.latest(key).value,day);
+  assert.equal(server.logs.get(key).length,1,'a different draw must never overwrite the first card silently');
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('Competing draws retained on both devices until an explicit choice passed');
+}
+
+async function siblingTabs(browser){
+  const server=mock(),pc=await client(browser,server,1280,{});
+  await pc.enable();
+  const other=await pc.p.context().newPage();
+  await other.goto(base+'#'+date);
+  await other.waitForSelector('#sync-state.synced');
+  await pc.p.evaluate(()=>Cloud.toggle());
+  await other.waitForFunction(()=>!Cloud.status().auto);
+  await pc.write(daily,{...day,rev:0});
+  await other.waitForFunction(()=>Cloud.status().pending);
+  await other.evaluate(()=>refresh());
+  await other.waitForSelector('#status');
+  assert.equal(await other.innerText('#status'),'已存本机，待同步');
+  assert.equal(server.logs.size,0,'a manual-only setting applies to both tabs');
+  await other.evaluate(()=>Cloud.toggle());
+  await other.waitForSelector('#sync-state.synced');
+  assert.equal(await other.innerText('#status'),'已同步');
+  assert.equal(server.logs.get(daily).length,1);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();
+  console.log('Sibling tabs distinguish pending and synced days and respect manual-only mode');
+}
+
+async function waitUntil(condition,label,timeout=10000){
   const start=Date.now();
   while(!condition()){
-    if(Date.now()-start>10000)assert.fail(label+' timed out');
+    if(Date.now()-start>timeout)assert.fail(label+' timed out');
     await new Promise(resolve=>setTimeout(resolve,60));
   }
 }
@@ -314,7 +479,11 @@ async function waitUntil(condition,label){
   const browser=process.env.WEBKIT?await webkit.launch():await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
-  try{await run(browser,server);await sameDay(browser)}
+  try{
+    await run(browser,server);await sameDay(browser);
+    await retryEnrollment(browser);await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
+    await siblingTabs(browser);
+  }
   catch(error){if(server.errors.length)console.error(server.errors);throw error}
   finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

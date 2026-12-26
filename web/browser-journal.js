@@ -118,7 +118,8 @@ const browserJournal = (() => {
       tx.oncomplete = () => {
         clearTimeout(timer);
         resolve(result);
-        if (!reading) window.dispatchEvent(new Event('mw-write'));
+        if (!reading && result) window.dispatchEvent(new CustomEvent('mw-write',
+          { detail: { key: path, rev: result.rev } }));
       };
       tx.onabort = () => { clearTimeout(timer); reject(failure()); };
       if (reading) {

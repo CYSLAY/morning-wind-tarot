@@ -33,17 +33,19 @@ const server=http.createServer((req,res)=>{
     const updated={W10:'3.5.2',M16:'3.5',W05:'3.5.4',C03:'3.5.3',C11:'3.5',S01:'3.5'};
     for(const id of Object.keys(updated))revised[id]='3.5.5';
     revised.M10='3.5.6';
-    // Simulate the previous v44 cache and any surviving v43 thumbnails.
+    // Simulate a previous app shell and older thumbnails.
     await p.goto(url+'moon.svg');
     await p.evaluate(async ([prefix,versions])=>{
       const cache=await caches.open(prefix+'43');
       for(const [id,v] of Object.entries(versions))await cache.put('/cards/thumb/'+id+'.webp?v='+v,new Response('obsolete'));
       const previous=await caches.open(prefix+'44');
       await previous.put('/cards/thumb/M10.webp?v=3.5',new Response('obsolete'));
+      const priorShell=await caches.open(prefix+'45');
+      await priorShell.put('/',new Response('obsolete'));
     },[cachePrefix,updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'45']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'46']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -104,6 +106,6 @@ const server=http.createServer((req,res)=>{
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v45 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v46 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
