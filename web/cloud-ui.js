@@ -8,6 +8,9 @@ const CloudUI=(()=>{
     const title='<h3>'+icon('CloudCheck',19)+' 云同步</h3>';
     if(!s.configured)return title+'<p>云服务尚未连接，记录仅保存在当前浏览器。</p>';
     const warning=s.error?'<p class="cloud-alert">'+esc(s.error)+'</p>':'';
+    if(!s.login&&s.github===undefined)return title+'<p>正在检查登录服务…</p>';
+    if(!s.login&&s.github!==true)return title+'<p>'+(s.github===false?'GitHub 登录尚未启用':'暂时无法连接登录服务')+
+      '，记录仅保存在当前浏览器。</p>'+button('check','重新检查','cloud-link','ArrowsClockwise');
     if(!s.login)return title+warning+'<p>用同一 GitHub 账号同步每日记录、牌阵和自建模板。登录后可选择是否合并。</p>'+
       '<div class="actions">'+button('login','使用 GitHub 登录','primary')+'</div>';
     const exit=button('logout','退出登录','cloud-link');
@@ -72,6 +75,7 @@ const CloudUI=(()=>{
     b.disabled=true;
     try{
       switch(b.dataset.do){
+        case 'cloud-check':await Cloud.checkLogin();break;
         case 'cloud-login':await Cloud.login();break;
         case 'cloud-logout':await Cloud.logout();settings();break;
         case 'cloud-enable':await Cloud.sync(true);break;

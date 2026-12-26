@@ -7,8 +7,8 @@ const Cloud = (() => {
   const {assert,parse}=SyncStore;
   const prefix=browserJournal?.name+':auth:'+project;
   let auth,account='',enabled=false,running,error='',last='',retryTimer,ready,auto=true,dirtyCloud=false;
-  let conflicts=[],remote=new Map();
-  const current=()=>({configured,enabled,last,auto,error,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
+  let conflicts=[],remote=new Map(),github,checking;
+  const current=()=>({configured,enabled,last,auto,error,github,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
   const changed=()=>window.dispatchEvent(new Event('mw-status'));
   const storage={
     getItem:k=>localStorage.getItem(k),removeItem:k=>localStorage.removeItem(k),
@@ -62,9 +62,25 @@ const Cloud = (() => {
     changed();
     if(callback&&document.querySelector('#nav button')&&!modal.open)settings();
   }
+  // Public Auth capability check. No session or diary data is sent.
+  async function checkLogin(){
+    if(!configured||account)return;
+    if(checking)return checking;
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),8000);
+    checking=(async()=>{
+      try{
+        const r=await fetch(config.url+'/auth/v1/settings',{credentials:'omit',cache:'no-store',
+          headers:{apikey:config.key},signal:controller.signal,redirect:'error'});
+        if(!r.ok)throw Error();
+        github=(await r.json()).external?.github===true;
+      }catch{github='offline'}
+      finally{clearTimeout(timeout);checking=null;changed()}
+    })();
+    return checking;
+  }
   async function login(){
     await ready;
-    assert(configured&&auth,'登录服务暂不可用，请联网后刷新。');
+    assert(configured&&auth&&github===true,'登录服务暂不可用，请联网后刷新。');
     sessionStorage.setItem(prefix+':return',location.hash||'#day');
     const redirectTo=new URL('.',location.href).href;
     const {error}=await auth.signInWithOAuth({provider:'github',options:{redirectTo}});
@@ -212,6 +228,6 @@ const Cloud = (() => {
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(200);else if(dirtyCloud&&auto)sync()});
     setInterval(()=>{if(enabled&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},45000);
   }
-  return {start,status:current,login,logout,toggle,sync,versions,resolve,restore,
+  return {start,status:current,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
     conflicts:()=>conflicts,rows:()=>[...remote.values()]};
 })();

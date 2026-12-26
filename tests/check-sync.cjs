@@ -42,6 +42,11 @@ function mock(){
       'access-control-allow-headers':'authorization, apikey, content-type, x-client-info, x-supabase-api-version'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const send=(json,status=200)=>route.fulfill({status,json,headers});
+    if(url.pathname==='/auth/v1/settings'){
+      assert.equal(req.headers().apikey,config.key);
+      assert.equal(req.headers().authorization,undefined);
+      return send({external:{github:!device.disabled}});
+    }
     if(url.pathname==='/auth/v1/authorize'){
       assert.equal(url.searchParams.get('provider'),'github');
       assert.equal(url.searchParams.get('code_challenge_method').toLowerCase(),'s256');
@@ -146,7 +151,10 @@ async function run(browser,server){
   },false);
   const second='2025-11-21';
   const phone=await client(browser,server,375,{days:[{...old,date:second,...day,events:'手机旧记录'}]});
-  await pc.settings();await pc.click('cloud-login');
+  pc.device.disabled=true;await pc.settings();
+  await pc.p.waitForSelector('[data-do="cloud-check"]');
+  assert.equal(await pc.p.locator('[data-do="cloud-login"]').count(),0);
+  pc.device.disabled=false;await pc.click('cloud-check');await pc.click('cloud-login');
   await pc.p.waitForSelector('[data-do="cloud-enable"]');
   assert.equal(pc.p.url(),base+'#spreads');
   assert.equal(await pc.p.locator('#sp-list').count(),1);

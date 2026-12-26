@@ -480,6 +480,7 @@ function theme(pref){
   try{localStorage.setItem('mw-star-paper',pref)}catch{}
 }
 function settings(){
+  Cloud.checkLogin();
   const dark=document.documentElement.classList.contains('dark');
   const storage=browserJournal?'清除浏览器数据前请先导出备份。':
     '日记保存在'+(local?'这台':'已连接的')+'电脑上。填完后会自动保存，也可以点「保存记录」。';
