@@ -18,6 +18,8 @@
 <link rel="stylesheet" href="recap.css">
 <link rel="stylesheet" href="backup.css">
 <link rel="stylesheet" href="review.css">
+<link rel="stylesheet" href="sky.css?v=49">
+<script defer src="sky.js?v=49"></script>
 <script defer src="deck.js"></script>
 <script defer src="meanings.js?v=atlas-1"></script>
 <script defer src="icons.js"></script>
@@ -26,16 +28,31 @@
 <script defer src="sync-store.js?v=48"></script>
 <script defer src="cloud.js?v=48"></script>
 <script defer src="cloud-ui.js?v=48"></script>
-<script defer src="spreads.js?v=48"></script>
+<script defer src="spreads.js?v=49"></script>
 <script defer src="preview.js?v=39"></script>
 <script defer src="recap.js"></script>
 <script defer src="backup.js"></script>
 <script defer src="personal.js"></script>
-<script defer src="app.js?v=48"></script>
+<script defer src="app.js?v=49"></script>
 </head>
 <body>
 <a class="skip" href="#app">跳到日记</a>
-<div id="scene" aria-hidden="true"></div>
+<div id="scene" aria-hidden="true">
+ <svg class="star-map" viewBox="0 0 1440 940" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width=".8">
+  <g opacity=".48">
+   <path d="M-30 588Q380 1152 1500 530M-30 563Q375 1150 1500 520" stroke-width=".55"/>
+   <path d="M-30 541Q369 1146 1500 501" stroke-dasharray=".1 7" stroke-linecap="round" stroke-width="1.7"/>
+   <path d="M-20 305Q202 28 790 4M892 953Q1353 744 1478 401" stroke-dasharray="5 4"/>
+   <path d="M-9 251L64 275 122 158 219 120 288 176M1329 80L1310 207 1381 231 1416 191 1457 275"/>
+  </g>
+  <g fill="currentColor" stroke="none">
+   <circle cx="64" cy="275" r="3"/><circle cx="122" cy="158" r="2"/><circle cx="219" cy="120" r="3"/><circle cx="288" cy="176" r="2"/>
+   <circle cx="1310" cy="207" r="3"/><circle cx="1381" cy="231" r="2"/><circle cx="1416" cy="191" r="3"/>
+   <path d="M557 79q1 12 10 13-9 1-10 13-1-12-10-13 9-1 10-13M144 737q1 14 11 15-10 1-11 15-1-14-11-15 10-1 11-15"/>
+  </g>
+  <circle cx="219" cy="120" r="8"/><circle cx="1310" cy="207" r="7"/>
+ </svg>
+</div>
 <header id="bar">
  <div class="head">
   <button class="brand" data-do="today" aria-label="晨风塔罗，回到今天"><img src="sunrise.svg" alt=""><span>晨风塔罗</span></button>

@@ -1,0 +1,151 @@
+/* The nebula, paper and ink are independent layers. No filter on the artwork. */
+:root{
+  --zenith:#46549b;--haze:#384589;--horizon:#9485d0;
+  --sunlight:#e9cc98;--sky-x:24%;--sky-y:58%;
+  --aura:#839afb;--echo:#c4aeff
+}
+:root[data-sky=dawn]{
+  --zenith:#705a89;--haze:#aa6569;--horizon:#ffc579;--sunlight:#ffda97;
+  --aura:#ffb773;--echo:#f29298
+}
+:root[data-sky=day]{
+  --zenith:#1c629c;--haze:#237495;--horizon:#6acdc3;--sunlight:#ffe2a4;
+  --aura:#75c8e4;--echo:#9ba7ff
+}
+:root[data-sky=dusk]{
+  --zenith:#68468d;--haze:#944663;--horizon:#ec925f;--sunlight:#ffca94;
+  --aura:#df98a0;--echo:#c391ff
+}
+#scene{overflow:hidden}
+#scene:before,#scene:after{content:'';position:absolute;inset:0;pointer-events:none}
+#scene:before{
+  background:radial-gradient(ellipse 58% 36% at var(--sky-x) 96%,color-mix(in srgb,var(--horizon) 41%,transparent),transparent),
+    radial-gradient(ellipse 62% 64% at var(--sky-x) 75%,color-mix(in srgb,var(--haze) 48%,transparent),transparent),
+    radial-gradient(ellipse 62% 80% at 92% 34%,color-mix(in srgb,var(--zenith) 35%,transparent),transparent);
+  mix-blend-mode:screen
+}
+#scene:after{
+  background:radial-gradient(ellipse 52% 66% at var(--sky-x) var(--sky-y),color-mix(in srgb,var(--zenith) 34%,transparent),transparent),
+    linear-gradient(180deg,#0104145e 0%,transparent 19%,transparent 77%,#04071b55)
+}
+#scene .star-map{position:absolute;inset:0;width:100%;height:100%;color:var(--sunlight);opacity:.57}
+#bar{background:linear-gradient(180deg,#040717b0,#07091c3b)}
+.dark .paper,.dark dialog:not(.zoom){
+  background-image:radial-gradient(ellipse 98% 340px at 102% -54px,color-mix(in srgb,var(--zenith) 33%,transparent),transparent),
+   linear-gradient(148deg,#18254570,transparent 55%,#04091ca3)
+}
+.dark .desk .journal{
+  background-image:radial-gradient(ellipse 84% 285px at 99% 14%,color-mix(in srgb,var(--aura) 12%,transparent),transparent 85%),
+    radial-gradient(ellipse 100% 300px at 0 0,color-mix(in srgb,var(--zenith) 25%,transparent),transparent),
+    linear-gradient(157deg,#16234240,transparent 48%,#060b1dc7);
+  border-color:color-mix(in srgb,var(--sunlight) 30%,transparent)
+}
+:root:not(.dark) .journal{
+  background-image:radial-gradient(ellipse 65% 245px at 95% 13%,color-mix(in srgb,var(--aura) 15%,transparent),transparent),var(--paper-texture)
+}
+.desk .sky-card:before{
+  inset:-10% 0;
+  mask-image:radial-gradient(ellipse closest-side,#000 56%,transparent);
+  background:radial-gradient(ellipse 48% 52% at 61% 36%,color-mix(in srgb,var(--aura) 53%,transparent),transparent 92%),
+    radial-gradient(ellipse 44% 55% at 38% 64%,color-mix(in srgb,var(--echo) 45%,transparent),transparent 95%)
+}
+.desk .sky-card .orbit{opacity:.72;filter:drop-shadow(0 0 3px #ffdf8466)}
+.desk .big-card:not(.back),.big-card.back .card-side{
+  box-shadow:0 20px 40px -7px #000316c9,0 0 7px #ffdeaa54,
+    0 -8px 49px -7px color-mix(in srgb,var(--aura) 46%,transparent),
+    -8px 18px 65px -15px color-mix(in srgb,var(--echo) 52%,transparent)
+}
+.sp-slot.is-up .sp-card{box-shadow:0 9px 24px #02051693,0 0 26px color-mix(in srgb,var(--aura) 25%,transparent)}
+.insight .preview{box-shadow:0 9px 31px -5px color-mix(in srgb,var(--aura) 34%,transparent);border-radius:6.55%/3.5%}
+@media(hover:hover) and (pointer:fine){
+  .desk .big-card:not(.back):hover{box-shadow:0 20px 45px #020415b5,0 0 72px color-mix(in srgb,var(--aura) 56%,transparent)}
+  .sp-slot.is-up:hover .sp-card{box-shadow:0 11px 30px #020516aa,0 0 32px color-mix(in srgb,var(--aura) 50%,transparent)}
+}
+
+/* A stamped sun or crescent in the journal's upper corner. */
+.celestial-plate{display:block;width:100%;height:auto;color:var(--gold);overflow:visible}
+.dark .celestial-plate{color:var(--sunlight);filter:drop-shadow(0 0 5px color-mix(in srgb,var(--horizon) 34%,transparent))}
+.celestial-plate .solar,.celestial-plate .lunar-mark{display:none}
+:is([data-sky=dawn],[data-sky=day]) .solar,:is([data-sky=dusk],[data-sky=night]) .lunar-mark{display:block}
+.desk .intro:before{display:none}
+.intro>.celestial-plate{position:absolute;right:0;top:12%;width:29%;max-height:62%;opacity:.92;pointer-events:none}
+.dark .invitation-art{filter:none}
+.invitation-art{width:clamp(145px,20vh,200px);position:relative}
+.invitation-art:before{
+  content:'';position:absolute;inset:-60% -40%;pointer-events:none;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--horizon) 19%,transparent),transparent)
+}
+.invitation-art .celestial-plate{position:relative}
+.desk .review-tabs button[aria-pressed=true]:after{
+  width:84%;height:1px;
+  background:linear-gradient(90deg,transparent,var(--gold) 30%,var(--gold) 70%,transparent)
+}
+.review-tabs button[aria-pressed=true]:before{content:'';position:absolute;bottom:-3px;width:5px;height:5px;background:currentColor;transform:rotate(45deg)}
+.review-tabs button[aria-pressed=true]{background:radial-gradient(ellipse 62% 96% at 50% 100%,color-mix(in srgb,var(--gold) 10%,transparent),transparent 88%)}
+.morning-quote strong{letter-spacing:.045em}
+.journal textarea{scroll-margin-block:78px 112px}
+.journal .foot{border-top:1px solid color-mix(in srgb,var(--rule) 74%,transparent);padding-top:14px}
+.verdict button[aria-pressed=true]{box-shadow:inset 0 0 14px color-mix(in srgb,var(--gold) 7%,transparent)}
+.library .section-top span{font-variant-numeric:tabular-nums}
+.library .in-journal{
+  display:flex;align-items:center;gap:3px;top:0;right:7%;padding:2px 5px 4px;
+  width:auto;height:25px;min-width:24px;border-radius:0 0 7px 7px;
+  font:600 12px/1 var(--sans);font-variant-numeric:tabular-nums;
+  background:#111932f5;color:#ffde9c;letter-spacing:0;
+  border:1px solid #ecc88b9e;border-top:0;box-shadow:0 3px 7px #0610216e
+}
+.library .in-journal .glyph{width:12px;height:12px}
+.library .tile:has(.in-journal){color:var(--gold)}
+
+/* Stars have no hit area, independent animation clocks or persistent layers. */
+main:has(.star-trail){overflow-x:clip}
+.sp-card:has(.star-trail){z-index:2}
+.star-trail{pointer-events:none;position:absolute;inset:0;z-index:2;display:block;isolation:isolate}
+.star-trail i{
+  display:block;position:absolute;inset:0;
+  animation-name:take-flight;animation-fill-mode:both;animation-timing-function:cubic-bezier(.19,.68,.28,1)
+}
+.star-trail i:before{
+  content:'';display:block;position:absolute;left:50%;top:var(--y);width:var(--size);aspect-ratio:1;
+  background:#fff5cd;border-radius:50%;box-shadow:0 0 7px 1px #ffbf5bbb
+}
+.star-trail i:nth-child(5n+1):before{
+  border-radius:0;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)
+}
+.star-trail i:nth-child(3n):before{background:#c5eaff;box-shadow:0 0 6px #87c5ff}
+@keyframes take-flight{
+  0%{opacity:0;transform:translate(var(--from),4%) scale(.8)}
+  15%{opacity:1}
+  50%{opacity:.93;animation-timing-function:ease-in}
+  100%{opacity:0;transform:translate(var(--to),var(--rise))}
+}
+@media(max-width:980px) and (min-width:761px){
+  .intro.long>.celestial-plate{width:21%;top:16%}
+}
+@media(max-width:760px){
+  :root{--sky-x:50%;--sky-y:20%}
+  #scene:before{bottom:auto;height:min(490px,55svh);mask-image:linear-gradient(transparent,#000 40%,#000 72%,transparent)}
+  #scene .star-map{height:52svh;width:170%;left:-35%;opacity:.48;mask-image:linear-gradient(transparent 8%,#000 28%,#000 92%,transparent)}
+  .desk .sky-card:before{inset:-5% 0}
+  .desk .sky-card .orbit{max-width:100%}
+  .desk .stage{overflow-x:clip;overflow-y:visible}
+  .desk.day-compact .stage{overflow:visible}
+  .desk.day-compact .sky-card:before{display:none}
+  .desk.day-compact .big-card:not(.back){box-shadow:0 3px 10px #0004,0 0 25px -3px color-mix(in srgb,var(--aura) 46%,transparent)}
+  .desk:not(.day-compact) .intro>.celestial-plate{display:none}
+  .day-compact .intro>.celestial-plate{width:21%;top:14px;max-height:46px}
+  .day-compact .intro.long>.celestial-plate{width:16%;top:18px}
+  .library .in-journal{height:21px;gap:2px;padding:2px 4px;font-size:11px;border-radius:0 0 5px 5px}
+  .library .in-journal .glyph{width:10px;height:10px}
+  .journal .foot{padding-top:10px}
+}
+@media(max-width:400px){
+  .day-compact .intro.long>.celestial-plate{display:none}
+}
+@media(max-width:355px){
+  .day-compact .intro>.celestial-plate{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .star-trail{display:none}
+  .desk .big-card:hover,.sp-slot:hover .sp-card,.tile:hover span{transform:none}
+}

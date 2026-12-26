@@ -174,7 +174,7 @@ function faceDown(){
 }
 function invitation(){
   return `<div class="invitation">
-    <div class="invitation-art"><img src="moon.svg" width="180" height="105" alt=""></div>
+    <div class="invitation-art">${Sky.plate()}</div>
     <div class="eyebrow"><span></span>DAILY TAROT<span></span></div>
     <h1>${day===today()?'今日一牌':'每日一牌'}</h1>
     <p>轻触卡背，随机翻开一张塔罗牌。</p>
@@ -207,6 +207,7 @@ async function turnCard(button,choice){
   const move='cubic-bezier(0.45, 0, 0.35, 1)';
   const ease='cubic-bezier(0.23, 1, 0.32, 1)';
   // Two rigid surfaces share a hinge. The orientation only applies to the face image.
+  Sky.trail(button,900);
   const lift=frame.animate([
     {transform:'translateY(0) rotateY(0deg) scale(1)',offset:0,easing:ease},
     {transform:'translateY(-2.7%) rotateY(-9deg) scale(1.035)',offset:.18,easing:move},
@@ -277,14 +278,14 @@ function drawDay(){
   const {reversed:r,card:id}=entry,c=card[id],m=c?meaning(id,r):null;
   const hero=`<div class="stage">
     <div class="sky-card">
-      <img src="orbit.svg" alt="" class="orbit">
+      <img src="orbit.svg" alt="" class="orbit" width="600" height="600">
       ${c?`<button data-do="zoom" class="big-card" aria-label="放大${c.title}${pos(r)}">${art(id,r,true)}</button>`:
         faceDown()}
     </div>
     ${c?`<div class="card-options">${btn('choose','Cards','更换牌面')}<i></i>${btn('reverse','ArrowsClockwise','转为'+pos(!r),'','切换为'+pos(!r))}</div>`:'<div class="tap-hint" aria-live="polite"><i></i><span>点击卡背抽牌</span><i></i></div>'}
     </div>`;
   const body=c?`<div class="intro ${id==='M18'?'lunar':''} ${c.title.length>=4?'long':''}">
-    <div class="title-row"><h1>${c.title}</h1>${btn('reverse',r?'ArrowDown':'ArrowUp',pos(r),'orientation'+(r?' inverted':''),'切换为'+pos(!r))}</div>
+    ${Sky.plate()}<div class="title-row"><h1>${c.title}</h1>${btn('reverse',r?'ArrowDown':'ArrowUp',pos(r),'orientation'+(r?' inverted':''),'切换为'+pos(!r))}</div>
     <div class="english">${c.num} <i>·</i> ${c.en}</div>
     <div class="reading"><div>${keywords(m)}</div>
       <button data-do="detail">查看牌意${icon('CaretRight',15)}</button>
@@ -320,7 +321,7 @@ function drawDay(){
       ${btn('save','PenNib','保存记录','primary')}
     </div>`:
     invitation();
-  app.innerHTML=`<div class="desk${c?compactDay?' day-compact':'':' empty'}">${hero}<section class="paper journal">${datebar()}${body}</section></div>`;
+  app.innerHTML=`<div data-face="${id||'back'}" style="${Sky.color(id)}" class="desk${c?compactDay?' day-compact':'':' empty'}">${hero}<section class="paper journal">${datebar()}${body}</section></div>`;
   if(c){
     $('.intro').insertAdjacentHTML('beforeend',btn('hero',compactDay?'CaretDown':'CaretUp',compactDay?'展开牌面':'收起牌面','toggle-hero','','aria-expanded="'+!compactDay+'"'));
     $('#morning').value=entry.morning||'';
@@ -376,10 +377,18 @@ function grid(picking=false){
     if(f.q.trim()&&cards.length===1)picker.id=cards[0].id;
     pickFoot();
   }
-  const used=new Set(picking?[]:latest().map(e=>e.card));
+  const counts=new Map();
+  if(!picking)for(const e of Object.values(journal)){
+    const count=counts.get(e.card)||[0,0];
+    count[Number(e.reversed)]++;
+    counts.set(e.card,count);
+  }
   $('#grid').innerHTML=cards.map(({id,title})=>{
     const label=picking?'选中':'查看';
-    return `<button class="tile" data-do="${picking?'pick':'info'}" data-id="${id}" aria-label="${label+title}" ${picking?`aria-pressed="${id===picker.id}"`:''}><span>${art(id)}${used.has(id)?'<i class="in-journal" title="已有记录">'+icon('BookmarkSimple',14)+'</i>':''}</span>${title}</button>`;
+    const n=counts.get(id);
+    const stat=n?`正位 ${n[0]} 次，逆位 ${n[1]} 次`:'';
+    const mark=n?`<i class="in-journal" title="${stat}" aria-hidden="true">${icon('StarFour',13)}${n[0]+n[1]}</i>`:'';
+    return `<button class="tile" data-do="${picking?'pick':'info'}" data-id="${id}" aria-label="${label+title+(stat?'，'+stat:'')}" ${picking?`aria-pressed="${id===picker.id}"`:''}><span>${art(id)}${mark}</span>${title}</button>`;
   }).join('')||`<div class="no-match">没有匹配的牌。${btn('clearCards','','查看全部','textbtn')}</div>`;
 }
 function orientation(rev){
@@ -396,7 +405,7 @@ function choose(id=null,r=false,slot=null){
   grid(true);
 }
 function libraryPage(){
-  app.innerHTML=`<section class="paper index"><div class="section-top"><h1>牌意图鉴</h1><span>${new Set(latest().map(e=>e.card)).size} / 78 张有记录</span></div>
+  app.innerHTML=`<section class="paper index library"><div class="section-top"><h1>牌意图鉴</h1><span>${new Set(latest().map(e=>e.card)).size} / 78 张有记录</span></div>
     <div class="finds">${filterBar(library)}</div><div class="grid" id="grid"></div></section>`;
   grid();
 }
@@ -436,7 +445,7 @@ function showDetail(id,r){
     return;
   }
   pop(title,`<div class="detail-body">
-    <div class="insight">
+    <div class="insight" style="${Sky.color(id)}">
       <button class="preview" data-do="inspectZoom" aria-label="放大${c.title}${pos(r)}">${art(id,r,false,true)}</button>
       <div>${orientation(r)}<h3>${keywords(m)}</h3><p>${esc(m.hint)}</p></div>
     </div>
@@ -781,6 +790,7 @@ function rollDate(){
 }
 async function refresh(){
   if(!ready||document.hidden)return;
+  Sky.clock();
   rollDate();
   if(refreshing||editing()||lastToday!==today())return;
   const seq=editSeq;

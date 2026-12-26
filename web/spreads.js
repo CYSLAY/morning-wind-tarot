@@ -130,7 +130,7 @@ const Spreads = (() => {
     const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
       ${place}>
-      <span class="sp-card">${item?art(item.card,item.reversed,false,true):`<span class="turn-card"><span class="card-side cover"><img src="twin-orbit-stars.webp" class="art" alt="" draggable="false"></span><span class="card-side reveal" aria-hidden="true"></span></span>`}</span>
+      <span class="sp-card" style="${Sky.color(item?.card)}">${item?art(item.card,item.reversed,false,true):`<span class="turn-card"><span class="card-side cover"><img src="twin-orbit-stars.webp" class="art" alt="" draggable="false"></span><span class="card-side reveal" aria-hidden="true"></span></span>`}</span>
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
       ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
         listView?`<span class="sp-name">${action}</span>`:''}
@@ -197,6 +197,7 @@ const Spreads = (() => {
       if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&frame.animate){
         $('.reveal',frame).innerHTML=art(chosen.card,chosen.reversed,false,true);
         await Promise.race([$('.reveal img',frame).decode().catch(()=>{}),new Promise(r=>setTimeout(r,700))]);
+        Sky.trail(frame.parentElement,660,true);
         await frame.animate([{transform:'rotateY(0)'},{transform:'translateY(-5%) rotateY(85deg) scale(1.04)'},{transform:'rotateY(180deg)'}],
           {duration:660,fill:'forwards',easing:'cubic-bezier(.34,.02,.2,1)'}).finished.catch(()=>{});
       }
