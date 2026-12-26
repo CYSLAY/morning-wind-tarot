@@ -12,6 +12,8 @@
 .cloud-row span,.cloud-log p{overflow-wrap:anywhere}
 .cloud-log small{display:block;font-size:12px;margin:5px 0}
 .cloud-log .compare p{white-space:pre-wrap;max-height:38vh;overflow:auto}
-.cloud-attention{position:relative}
-.cloud-attention:after{position:absolute;content:"";width:8px;height:8px;border-radius:100%;background:var(--gold);top:4px;right:3px}
+#sync-state{min-height:42px;gap:6px;color:#f1cf94;font-size:13px;white-space:nowrap}
+#sync-state.synced{color:#c1cbe4}
+#sync-state:hover{color:#ffe29e}
+@media(max-width:360px),(min-width:761px) and (max-width:900px){#sync-state .glyph{display:none}}
 @media(max-width:380px){#cloud-panel .actions button{font-size:13px;padding-inline:10px}}

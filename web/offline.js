@@ -2,7 +2,7 @@
 // third-party URLs, callback parameters, or the user's journal in Cache Storage.
 'use strict';
 const base=self.registration.scope;
-const name='morning-wind:'+base+':public-v37';
+const name='morning-wind:'+base+':public-v38';
 const href=file=>new URL(file,base).href;
 const core=['','nebula.webp','twin-orbit-stars.webp','paper.svg','moon.svg','sunrise.svg','orbit.svg',
   'mw-auth.js?v=2.121.0'];

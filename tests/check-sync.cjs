@@ -1,7 +1,7 @@
 // Run with Playwright and Chromium. All URLs are intercepted, including Auth and RPC.
 // Two fresh browser profiles use synthetic sessions and an in-memory version log.
 'use strict';
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const path=require('node:path'),assert=require('node:assert/strict');
 const web=path.resolve(__dirname,'../web');
 const base='https://cyslay.github.io/morning-wind-tarot/';
@@ -156,18 +156,27 @@ async function run(browser,server){
   pc.device.disabled=true;await pc.settings();
   await pc.p.waitForSelector('[data-do="cloud-check"]');
   assert.equal(await pc.p.locator('[data-do="cloud-login"]').count(),0);
-  pc.device.disabled=false;await pc.click('cloud-check');await pc.click('cloud-login');
-  await pc.p.waitForSelector('[data-do="cloud-enable"]');
+  pc.device.disabled=false;await pc.click('cloud-check');
+  await pc.p.getByRole('button',{name:'使用 GitHub 登录并同步'}).waitFor();
+  assert.equal(server.calls.length,0,'no RPC before consent');
+  await pc.click('cloud-login');
+  await pc.p.waitForSelector('#sync-state.synced');
   assert.equal(pc.p.url(),base+'#spreads');
   assert.equal(await pc.p.locator('#sp-list').count(),1);
   const clean=await pc.p.evaluate(k=>JSON.parse(localStorage.getItem(k)),authKey);
   assert.equal(clean.provider_token,undefined);assert.equal(clean.provider_refresh_token,undefined);
-  await pc.enable();
+  await pc.close();
   assert.equal(server.logs.size,3);
   assert.deepEqual(server.latest(daily).value,day);
   assert.deepEqual(server.latest('spreads/'+spreadID).value,reading);
   assert.deepEqual(server.latest('templates/'+templateID).value,layout);
-  await phone.enable();
+  await phone.click('syncSettings');
+  await phone.p.waitForSelector('[data-do="cloud-enable"]');
+  assert.equal(server.calls.filter(c=>c.device===phone.device).length,0,'prior login still needs explicit opt-in');
+  await phone.click('cloud-enable');
+  await phone.p.waitForFunction(()=>Cloud.status().verified&&!Cloud.status().busy);
+  assert.equal(await phone.p.innerText('#record-totals'),'每日记录 2 天，牌阵 1 次。');
+  await phone.close();
   assert.equal(server.logs.size,4);
   await pc.sync();
   assert.equal((await pc.state()).entries[second].events,'手机旧记录');
@@ -265,6 +274,34 @@ async function run(browser,server){
   console.log('Two browser profiles, simulated RPC: v2 merge, offline replay, conflicts, deletion, recovery and account isolation passed');
 }
 
+async function sameDay(browser){
+  const server=mock(),pc=await client(browser,server,1280,{}),phone=await client(browser,server,390,{});
+  await pc.enable();await phone.enable();
+  const date='2025-01-25',key='entries/'+date;
+  // Neither browser uses the manual sync action. Start with an empty day on both.
+  await pc.p.goto(base+'?v=38#'+date);
+  await pc.p.waitForSelector('#sync-state.synced');
+  await pc.write(key,{...day,rev:0});
+  await waitUntil(()=>server.latest(key)?.value?.events===day.events,'upload on save');
+  await phone.p.goto(base+'?v=38#'+date);
+  await phone.p.waitForSelector('#sync-state.synced');
+  assert.equal(await phone.p.inputValue('#events'),day.events);
+  assert.equal(await phone.p.inputValue('#reflection'),day.reflection);
+  assert.equal(await phone.p.getByRole('button',{name:'放大月亮逆位'}).count(),1);
+  await phone.click('history');
+  await phone.p.locator('#month .recorded[data-day="'+date+'"] img.reverse').waitFor();
+  await phone.p.locator('#month .recorded[data-day="'+date+'"]').click();
+  await phone.p.fill('#reflection','另一端新写的解读');
+  await phone.click('save');
+  await waitUntil(()=>server.latest(key).value.reflection==='另一端新写的解读','return upload');
+  await pc.p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pc.p.waitForFunction(()=>document.querySelector('#reflection')?.value==='另一端新写的解读');
+  assert.equal(await pc.p.inputValue('#events'),day.events);
+  assert.equal(server.logs.size,1);
+  assert.deepEqual(server.errors,[]);
+  console.log('Automatic desktop → phone deep link, reversed calendar thumbnail and foreground return edit passed');
+}
+
 async function waitUntil(condition,label){
   const start=Date.now();
   while(!condition()){
@@ -274,10 +311,10 @@ async function waitUntil(condition,label){
 }
 
 (async()=>{
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
+  const browser=process.env.WEBKIT?await webkit.launch():await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
-  try{await run(browser,server)}
+  try{await run(browser,server);await sameDay(browser)}
   catch(error){if(server.errors.length)console.error(server.errors);throw error}
   finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

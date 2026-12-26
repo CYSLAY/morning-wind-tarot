@@ -7,8 +7,8 @@ const Cloud = (() => {
   const {assert,parse}=SyncStore;
   const prefix=browserJournal?.name+':auth:'+project;
   let auth,account='',enabled=false,running,error='',last='',retryTimer,ready,auto=true,dirtyCloud=false;
-  let conflicts=[],remote=new Map(),github,checking;
-  const current=()=>({configured,enabled,last,auto,error,github,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
+  let conflicts=[],remote=new Map(),github,checking,starting=configured,verified=false;
+  const current=()=>({configured,enabled,last,auto,error,github,starting,verified,conflicts:conflicts.length,login:!!account,pending:dirtyCloud,busy:!!running});
   const changed=()=>window.dispatchEvent(new Event('mw-status'));
   const storage={
     getItem:k=>localStorage.getItem(k),removeItem:k=>localStorage.removeItem(k),
@@ -26,7 +26,7 @@ const Cloud = (() => {
   function sessionChanged(session){
     const next=session?.user?.id?project+'/'+session.user.id:'';
     if(account===next)return;
-    account=next;enabled=false;last='';conflicts=[];remote.clear();error='';dirtyCloud=false;
+    account=next;enabled=false;verified=false;last='';conflicts=[];remote.clear();error='';dirtyCloud=false;
     if(account){
       enabled=localStorage.getItem(enabledKey())==='yes';
       last=localStorage.getItem(enabledKey()+':last')||'';
@@ -37,7 +37,9 @@ const Cloud = (() => {
   async function init(){
     if(!configured)return;
     const here=new URL(location.href),code=here.searchParams.get('code');
-    const callback=sessionStorage.getItem(prefix+':return');
+    const intent=sessionStorage.getItem(prefix+':return')||'';
+    const callback=intent.replace(/^sync:/,'');
+    let authorized='';
     if(callback&&(code||here.searchParams.has('error')||here.hash.includes('error='))){
       // Remove the one-use code before displaying or loading more content.
       history.replaceState(null,'',here.pathname+(/^(#(spreads|history|library|\d{4}-\d\d-\d\d))?$/.test(callback)?callback:''));
@@ -51,16 +53,19 @@ const Cloud = (() => {
       if(code&&callback){
         const result=await auth.exchangeCodeForSession(code);
         assert(!result.error,'GitHub 登录未完成，请重新登录。');
+        // Older sign-in links were for login only. Require an explicit sync
+        // action from this tab and the same user after the code exchange.
+        if(intent.startsWith('sync:')&&result.data?.user?.id)authorized=project+'/'+result.data.user.id;
       }
       const {data}=await auth.getSession();
       sessionChanged(data?.session);
       auth.onAuthStateChange((_event,s)=>{if((s?.user?.id?project+'/'+s.user.id:'')!==account){sessionChanged(s);schedule(250)}});
       if(enabled)SyncStore.checkOwner(await SyncStore.binding(),account);
       if(callback&&!code&&(here.searchParams.has('error')||here.hash.includes('error=')))error='GitHub 登录未完成。';
-      schedule(50);
-    }catch(e){enabled=false;error=message(e)}
-    changed();
+    }catch(e){enabled=false;error=message(e);authorized=''}
+    starting=false;changed();
     if(callback&&document.querySelector('#nav button')&&!modal.open)settings();
+    return authorized;
   }
   // Public Auth capability check. No session or diary data is sent.
   async function checkLogin(){
@@ -81,7 +86,7 @@ const Cloud = (() => {
   async function login(){
     await ready;
     assert(configured&&auth&&github===true,'登录服务暂不可用，请联网后刷新。');
-    sessionStorage.setItem(prefix+':return',location.hash||'#day');
+    sessionStorage.setItem(prefix+':return','sync:'+(location.hash||'#day'));
     const redirectTo=new URL('.',location.href).href;
     const {error}=await auth.signInWithOAuth({provider:'github',options:{redirectTo}});
     assert(!error,'GitHub 登录未完成，请重试。');
@@ -163,7 +168,7 @@ const Cloud = (() => {
     remote=cloud;conflicts=review;
     if(stale){dirtyCloud=true;schedule(500)}
     if(!stale&&!dirtyCloud&&!review.length){
-      last=new Date().toISOString();localStorage.setItem(enabledKey()+':last',last);
+      verified=true;last=new Date().toISOString();localStorage.setItem(enabledKey()+':last',last);
     }
     await refresh();
   }
@@ -222,11 +227,20 @@ const Cloud = (() => {
   function start(){
     if(!configured)return;
     ready=init();
-    window.addEventListener('mw-write',()=>{if(enabled){dirtyCloud=true;changed();schedule()}});
+    ready.then(authorized=>{
+      if(authorized&&authorized===account&&!enabled)return sync(true);
+      if(enabled&&auto)return sync();
+    }).catch(e=>{starting=false;error=message(e);changed()});
+    window.addEventListener('mw-write',()=>{
+      if(!enabled)return;
+      dirtyCloud=true;changed();
+      if(auto&&document.hidden)sync();else schedule(600);
+    });
     window.addEventListener('online',()=>schedule(150));
     window.addEventListener('focus',()=>schedule(300));
+    window.addEventListener('pageshow',e=>{if(e.persisted)schedule(50)});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(200);else if(dirtyCloud&&auto)sync()});
-    setInterval(()=>{if(enabled&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},45000);
+    setInterval(()=>{if(enabled&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},15000);
   }
   return {start,status:current,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
     conflicts:()=>conflicts,rows:()=>[...remote.values()]};

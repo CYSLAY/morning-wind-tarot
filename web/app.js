@@ -67,6 +67,7 @@ async function api(url,method='GET',body){
   return data;
 }
 function status(){
+  if(browserJournal)CloudUI.updateBadge();
   let spot=$('#status');if(!spot)return;
   $('[data-do="save"]').disabled=!!busy;
   const label=clash?'需要核对另一份记录':saveFailed?'未能保存，请重试':busy?'保存中…':dirty()?'有未保存的修改':noteSaved()?'已保存':'已记录牌面';
@@ -134,7 +135,8 @@ function pop(title,body,cls='',focus){
 }
 function bar(){
   $('#nav').innerHTML=[['day','NotePencil','每日记录'],['spreads','CardsThree','牌阵记录'],['history','CalendarDots','日历回顾'],['library','Cards','牌意图鉴']].map(([id,name,label])=>btn(id,name,label,'','',view===id?'aria-current="page"':'')).join('');
-  $('#tools').innerHTML=(local?btn('phone','DeviceMobile','<span>连接手机</span>','pair','连接手机'):'')+btn('settings','GearSix','','round','设置');
+  const sync=browserJournal&&Cloud.status().configured?'<button type="button" id="sync-state" data-do="syncSettings"></button>':'';
+  $('#tools').innerHTML=(local?btn('phone','DeviceMobile','<span>连接手机</span>','pair','连接手机'):sync)+btn('settings','GearSix','','round','设置');
   if(browserJournal)CloudUI.update();
   document.title='晨风塔罗 · '+({day:'每日记录',spreads:'牌阵记录',history:'日历回顾',library:'牌意图鉴'})[view];
 }
@@ -479,6 +481,9 @@ function theme(pref){
   document.documentElement.classList.toggle('dark',pref==='dark');
   try{localStorage.setItem('mw-star-paper',pref)}catch{}
 }
+function recordTotals(){
+  return `每日记录 ${savedDays().length} 天，牌阵 ${Spreads.count()} 次。`;
+}
 function settings(){
   Cloud.checkLogin();
   const dark=document.documentElement.classList.contains('dark');
@@ -487,7 +492,7 @@ function settings(){
   pop('日记设置',`<h3>纸张配色</h3><div class="switch">
     ${btn('light','Sun','晨光','','',`aria-pressed="${!dark}"`)}${btn('dark','Moon','星夜','','',`aria-pressed="${dark}"`)}</div>
     ${browserJournal?'<section id="cloud-panel" aria-live="polite">'+CloudUI.panel()+'</section>':''}
-    <h3>我的记录</h3><p>每日记录 ${savedDays().length} 天，牌阵 ${Spreads.count()} 次。${storage}</p>
+    <h3>我的记录</h3><p><span id="record-totals">${recordTotals()}</span>${storage}</p>
     <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
     <p class="muted">导出文件包含每日记录、牌阵和自建模板，请妥善保管。</p>`,'settings');
 }
@@ -586,7 +591,7 @@ async function act(b){
       finally{b.disabled=false}
       break;
     case 'copyUrl':await copyUrl();break;
-    case 'settings':if(await flush()&&await Spreads.flush())settings();break;
+    case 'syncSettings':case 'settings':if(await flush()&&await Spreads.flush())settings();break;
     case 'dark':case 'light':theme(action);settings();break;
     case 'export':await exportDiary();break;
     case 'extras':
@@ -645,15 +650,18 @@ document.addEventListener('keydown',e=>{
 });
 let refreshing=false;
 modal.addEventListener('close',()=>refresh());
+const editing=()=>turning||dirty()||busy||Spreads.pending()||(modal.open&&!modal.classList.contains('settings'));
 async function refresh(){
-  if(!ready||turning||refreshing||modal.open||dirty()||busy||Spreads.pending()||document.hidden)return;
+  if(!ready||refreshing||editing()||document.hidden)return;
   const seq=editSeq;
   refreshing=true;
   try{
     const data=await api('state');
-    if(turning||seq!==editSeq||dirty()||busy||modal.open||Spreads.pending())return;
+    if(seq!==editSeq||editing())return;
     Spreads.update(data);
     const old=journal; journal=data.entries;phoneUrl=data.phoneUrl;
+    const totals=$('#record-totals');
+    if(totals)totals.textContent=recordTotals();
     const changed=journal[day]?.rev!==old[day]?.rev;
     if(changed)loadEntry();
     if(view==='day'&&lastToday!==today()&&day===lastToday&&!document.activeElement.matches('textarea')){

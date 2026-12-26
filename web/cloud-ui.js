@@ -11,8 +11,8 @@ const CloudUI=(()=>{
     if(!s.login&&s.github===undefined)return title+'<p>正在检查登录服务…</p>';
     if(!s.login&&s.github!==true)return title+'<p>'+(s.github===false?'GitHub 登录尚未启用':'暂时无法连接登录服务')+
       '，记录仅保存在当前浏览器。</p>'+button('check','重新检查','cloud-link','ArrowsClockwise');
-    if(!s.login)return title+warning+'<p>用同一 GitHub 账号同步每日记录、牌阵和自建模板。登录后可选择是否合并。</p>'+
-      '<div class="actions">'+button('login','使用 GitHub 登录','primary')+'</div>';
+    if(!s.login)return title+warning+'<p>手机和电脑请用同一 GitHub 账号。登录后会先备份本机内容，再自动合并每日记录、牌阵记录和自建牌阵。有冲突时由你选择。</p>'+
+      '<div class="actions">'+button('login','使用 GitHub 登录并同步','primary')+'</div>';
     const exit=button('logout','退出登录','cloud-link');
     if(!s.enabled)return title+warning+'<p>开启后会先备份本机日记，再与 Supabase 逐条合并。两边内容不同的记录由你选择保留哪份。</p>'+
       '<div class="actions">'+button('enable',s.busy?'正在核对…':'开启同步并合并','primary','',s.busy?'disabled':'')+exit+'</div>';
@@ -25,11 +25,22 @@ const CloudUI=(()=>{
       '<div class="cloud-controls">'+button('toggle','自动同步 · '+(s.auto?'开':'关'),'cloud-link','','role="switch" aria-checked="'+s.auto+'"')+exit+'</div>'+
       '<p class="cloud-foot">退出后，本机仍保留这本日记。</p>';
   }
+  function updateBadge(){
+    const s=Cloud.status(),badge=$('#sync-state');
+    if(badge){
+      const label=dirty()||Spreads.pending()?'待保存':s.starting?'连接中':s.error?'同步失败':s.conflicts?'待核对':
+        s.busy?'同步中':!s.login?'登录同步':!s.enabled?'开启同步':
+        s.pending?'待同步':!s.auto?'手动同步':s.verified?'已同步':'同步中';
+      if(badge.textContent===label)return;
+      const glyph=s.error||s.conflicts?'WarningCircle':label==='已同步'?'CloudCheck':'ArrowsClockwise';
+      badge.innerHTML=icon(glyph,17)+'<span>'+label+'</span>';
+      badge.classList.toggle('synced',label==='已同步');
+    }
+  }
   function update(){
+    updateBadge();
     const spot=$('#cloud-panel');
     if(spot)spot.innerHTML=panel();
-    const tool=$('[data-do="settings"]');
-    if(tool)tool.classList.toggle('cloud-attention',!!(Cloud.status().error||Cloud.status().conflicts));
   }
   window.addEventListener('mw-status',update);
   function summary(item){
@@ -97,5 +108,5 @@ const CloudUI=(()=>{
     }catch(e){memo(e.safe?e.message:'暂时无法完成，请检查连接后重试。')}
     finally{b.disabled=false}
   }
-  return {panel,act,update};
+  return {panel,act,update,updateBadge};
 })();

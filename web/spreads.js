@@ -54,6 +54,7 @@ const Spreads = (() => {
     }
   }
   function statusLine(){
+    if(browserJournal)CloudUI.updateBadge();
     const line=$('#sp-status');if(!line)return;
     line.textContent=issue||(writing?'保存中…':changed?'等待保存':work.rev?'已保存':'');
     line.classList.toggle('failed',!!issue);
