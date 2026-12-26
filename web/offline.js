@@ -2,13 +2,14 @@
 // third-party URLs, callback parameters, or the user's journal in Cache Storage.
 'use strict';
 const base=self.registration.scope;
-const name='morning-wind:'+base+':public-v40';
+const name='morning-wind:'+base+':public-v41';
 const href=file=>new URL(file,base).href;
 const core=['','nebula.webp','twin-orbit-stars.webp','paper.svg','moon.svg','sunrise.svg','orbit.svg',
   'mw-auth.js?v=2.121.0'];
 const ids=['M','C','W','S','P'].flatMap(suit=>Array.from({length:suit==='M'?22:14},
   (_,i)=>suit+String(i+(suit==='M'?0:1)).padStart(2,'0')));
-const cardUrl=(id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${id==='M14'?'3.5.1':'3.5'}`;
+const cardVersions={M14:'3.5.1',W10:'3.5.2'};
+const cardUrl=(id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${cardVersions[id]||'3.5'}`;
 async function install(){
   const cache=await caches.open(name);
   const page=await fetch(base,{cache:'reload',credentials:'omit'});
@@ -45,12 +46,12 @@ self.addEventListener('fetch',e=>{
   if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('authorization'))return;
   const rel=req.url.slice(base.length).split('#')[0];
   const page=/^(?:index\.html)?(?:\?v=\d+)?$/.test(rel);
-  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=3\.5(?:\.1)?$/.exec(rel);
+  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=3\.5(?:\.\d+)?$/.exec(rel);
   if(!page&&!image&&!core.includes(rel)&&!/^[a-z0-9.-]+\.(?:js|css)(?:\?v=[a-z0-9.-]+)?$/i.test(rel))return;
   if(image){
     const [,small,id]=image;
     const path=cardUrl(id,!small);
-    // Tabs opened before this worker took control still request M14 at v3.5.
+    // Old tabs may still request the original v3.5 artwork for revised cards.
     if(!ids.includes(id)||(rel!==path&&!rel.endsWith('?v=3.5')))return;
     const target=rel===path?req:href(path);
     e.respondWith((async()=>{

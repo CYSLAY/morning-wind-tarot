@@ -28,17 +28,20 @@ const server=http.createServer((req,res)=>{
     p.setDefaultTimeout(10000);
     const url='http://127.0.0.1:'+server.address().port+'/';
     const cachePrefix='morning-wind:'+url+':public-v';
-    const temperance=['/cards/thumb/M14.webp?v=3.5.1','/cards/M14.webp?v=3.5.1'];
-    const legacy=temperance.map(path=>path.slice(0,-2));
+    const revised={M14:'3.5.1',W10:'3.5.2'};
+    const current=Object.entries(revised).flatMap(([id,version])=>[
+      '/cards/thumb/'+id+'.webp?v='+version,'/cards/'+id+'.webp?v='+version
+    ]);
+    const legacy=current.map(path=>path.replace(/\?v=.*/,'?v=3.5'));
     // Keep a stale cached thumbnail from the old deck to exercise activation.
     await p.goto(url+'moon.svg');
     await p.evaluate(async ([name,thumb])=>{
       const cache=await caches.open(name);
       await cache.put(thumb,new Response('obsolete'));
-    },[cachePrefix+'39',legacy[0]]);
+    },[cachePrefix+'40','/cards/thumb/W10.webp?v=3.5']);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'40']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'41']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -47,7 +50,7 @@ const server=http.createServer((req,res)=>{
     const faces=await p.evaluate(()=>deck.map(({id})=>[id,cardUrl(id),cardUrl(id,true)]));
     assert.equal(faces.length,78);
     for(const [id,small,full] of faces){
-      const file=id+'.webp?v='+(id==='M14'?'3.5.1':'3.5');
+      const file=id+'.webp?v='+(revised[id]||'3.5');
       assert.equal(small,'cards/thumb/'+file);
       assert.equal(full,'cards/'+file);
       assert.ok(cached.includes(url+small));
@@ -57,14 +60,15 @@ const server=http.createServer((req,res)=>{
       const bitmap=await createImageBitmap(await response.blob());
       bitmap.close();
       return response.headers.get('x-served-path');
-    })),[...temperance,...legacy]);
-    assert.deepEqual(await served(),[...temperance,...temperance]);
+    })),[...current,...legacy]);
+    assert.deepEqual(await served(),[...current,...current]);
     slow=true;
     await p.goto(url+'?v=37#spreads',{timeout:7000});
     await p.waitForSelector('#sp-list');
     slow=false;
     await c.setOffline(true);await p.reload();await p.waitForSelector('#sp-list');
-    assert.deepEqual(await served(),Array(4).fill(temperance[0]));
+    const thumbnails=current.map(path=>path.replace(/^\/cards\/(?!thumb\/)/,'/cards/thumb/'));
+    assert.deepEqual(await served(),[...thumbnails,...thumbnails]);
     await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-slot');
     await p.waitForFunction(()=>!Spreads.pending()&&document.querySelector('.sp-slot.is-up img')?.naturalWidth);
     await p.reload();await p.getByText('离线测试',{exact:true}).waitFor();
@@ -82,6 +86,6 @@ const server=http.createServer((req,res)=>{
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v40 cache upgrade, M14 legacy/current images, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v41 cache upgrade, W10 and M14 legacy/current images, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
