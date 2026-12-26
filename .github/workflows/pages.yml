@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'tools/build-page.cjs'
+      - 'tools/pages-cloud.cjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -34,6 +36,8 @@ jobs:
             node --input-type=module --check < "$script"
           done
           node tests/check-meanings.cjs
+          node tools/build-page.cjs > "$RUNNER_TEMP/morning-wind.html"
+          mv "$RUNNER_TEMP/morning-wind.html" web/index.html
           cards=(web/cards/*.webp)
           test "${#cards[@]}" -eq 78
           for card in "${cards[@]}"; do

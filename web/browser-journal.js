@@ -6,12 +6,26 @@ const browserJournal = (() => {
   const name = 'morning-wind:' + new URL('.', location.href).pathname;
   const stores = { entries: 'days', spreads: 'spreads', templates: 'templates' };
   const failure = () => new Error('浏览器未能读写日记，请检查网站存储权限和可用空间。');
-  let connection;
+  const waitMs = 4000;
+  const timeout = () => Object.assign(new Error('读取本机日记超时，请重新打开。无需清除浏览器数据。'), { storageTimeout: true });
+  let connection, current;
+  function release(db) {
+    if (current === db) { current = null; connection = null; }
+    db.close();
+  }
   function open() {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 3);
+        let request, abandoned = false;
+        try { request = indexedDB.open(name, 3); } catch { reject(failure()); return; }
+        const fail = error => {
+          abandoned = true;
+          clearTimeout(timer);
+          reject(error);
+        };
+        const timer = setTimeout(() => fail(timeout()), waitMs);
         request.onupgradeneeded = event => {
+          if (abandoned) { request.transaction.abort(); return; }
           const db = request.result;
           if (event.oldVersion < 1) db.createObjectStore('days', { keyPath: 'date' });
           if (event.oldVersion < 2) {
@@ -20,15 +34,18 @@ const browserJournal = (() => {
           }
           if (event.oldVersion < 3) db.createObjectStore('sync');
         };
-        request.onblocked = () => reject(new Error('请关闭其他旧版晨风标签页后刷新。'));
-        request.onerror = () => reject(failure());
+        request.onblocked = () => fail(new Error('请先关闭其他已打开的晨风塔罗页面，再重新打开日记。'));
+        request.onerror = () => fail(failure());
         request.onsuccess = () => {
+          clearTimeout(timer);
           const db = request.result;
-          db.onversionchange = () => { db.close(); connection = null; };
-          db.onclose = () => { connection = null; };
+          // An open request cannot be cancelled. Never adopt a late connection.
+          if (abandoned) { db.close(); return; }
+          current = db;
+          db.onversionchange = db.onclose = () => release(db);
           resolve(db);
         };
-      }).catch(() => { connection = null; throw failure(); });
+      }).catch(error => { connection = null; throw error; });
     }
     return connection;
   }
@@ -97,13 +114,19 @@ const browserJournal = (() => {
     return new Promise((resolve, reject) => {
       const tx = reading ? db.transaction(Object.values(stores), 'readonly') :
         db.transaction(stores[collection], 'readwrite');
-      let result;
+      let result, timer;
       tx.oncomplete = () => {
+        clearTimeout(timer);
         resolve(result);
         if (!reading) window.dispatchEvent(new Event('mw-write'));
       };
-      tx.onabort = () => reject(failure());
+      tx.onabort = () => { clearTimeout(timer); reject(failure()); };
       if (reading) {
+        timer = setTimeout(() => {
+          reject(timeout());
+          try { tx.abort(); } catch {}
+          release(db);
+        }, waitMs);
         result = { local: false, phoneUrl: null };
         for (const [key, store] of Object.entries(stores)) {
           const all = tx.objectStore(store).getAll();

@@ -7,6 +7,8 @@ const web=path.resolve(__dirname,'../web');
 const base='https://cyslay.github.io/morning-wind-tarot/';
 const project='abcdefghijklmnopqrst';
 const config={url:'https://'+project+'.supabase.co',key:'sb_publishable_123456789012345678901234567890'};
+const page=require('../tools/build-page.cjs')(web)
+  .replace(/window\.MW_CLOUD = [^;]*;/,'window.MW_CLOUD = '+JSON.stringify(config)+';');
 const db='morning-wind:'+new URL(base).pathname,authKey=db+':auth:'+project;
 const date='2026-01-01',daily='entries/'+date;
 const spreadID='a'.repeat(32),templateID='b'.repeat(32);
@@ -33,7 +35,7 @@ function mock(){
     const req=route.request(),url=new URL(req.url());
     if(url.href.startsWith(base)){
       const file=url.pathname.slice(new URL(base).pathname.length)||'index.html';
-      if(file==='cloud-config.js')return route.fulfill({contentType:'text/javascript',body:'window.MW_CLOUD='+JSON.stringify(config)});
+      if(file==='index.html')return route.fulfill({contentType:'text/html',body:page});
       if(!file.includes('..'))return route.fulfill({path:path.join(web,file)});
     }
     if(url.origin!==config.url){errors.push('unexpected origin '+url.origin);return route.abort()}

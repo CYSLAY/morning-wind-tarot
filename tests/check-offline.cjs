@@ -3,14 +3,18 @@
 const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const web=path.resolve(__dirname,'../web');
+const page=require('../tools/build-page.cjs')(web)
+  .replace("!location.hostname.endsWith('.github.io')","location.hostname!=='127.0.0.1'");
+let slow=false;
 const types={'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp','.html':'text/html'};
 const server=http.createServer((req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;
   const file=path.resolve(web,route.slice(1)||'index.html');
   if(!file.startsWith(web+path.sep)||!fs.existsSync(file)){res.writeHead(404);res.end();return}
   res.setHeader('content-type',types[path.extname(file)]||'application/octet-stream');
-  if(route==='/browser-journal.js'){
-    res.end(fs.readFileSync(file,'utf8').replace("!location.hostname.endsWith('.github.io')","location.hostname!=='127.0.0.1'"));
+  if(route==='/'){
+    if(slow){res.flushHeaders();setTimeout(()=>res.end(page),10000).unref()}
+    else res.end(page);
   }else fs.createReadStream(file).pipe(res);
 });
 (async()=>{
@@ -29,6 +33,10 @@ const server=http.createServer((req,res)=>{
     });
     assert.equal(cached.filter(s=>s.includes('cards/thumb/')).length,78);
     assert.ok(cached.every(s=>s.startsWith(url)&&!s.includes('code=')));
+    slow=true;
+    await p.goto(url+'?v=37#spreads',{timeout:7000});
+    await p.waitForSelector('#sp-list');
+    slow=false;
     await c.setOffline(true);await p.reload();await p.waitForSelector('#sp-list');
     await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-slot');
     await p.waitForFunction(()=>!Spreads.pending()&&document.querySelector('.sp-slot.is-up img')?.naturalWidth);
@@ -38,6 +46,15 @@ const server=http.createServer((req,res)=>{
     await p.fill('#events','离线日记');await click('save');
     await p.waitForFunction(()=>!busy&&!dirty());await p.reload();
     await p.waitForSelector('#events');assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('Offline restart, 78 thumbnails, daily draw, note and partial spread passed');
+    // Eviction of the public page must leave a working recovery link and the journal intact.
+    await p.evaluate(async url=>{
+      const cache=await caches.open((await caches.keys())[0]);
+      await cache.delete(url);
+    },url);
+    assert.equal((await p.reload()).status(),503);
+    await c.setOffline(false);
+    await p.getByRole('link',{name:'重新打开'}).click();
+    assert.equal(await p.inputValue('#events'),'离线日记');
+    console.log('Slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

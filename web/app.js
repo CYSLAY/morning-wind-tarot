@@ -1,6 +1,6 @@
 'use strict';
 const $ = (sel, root=document) => root.querySelector(sel);
-const app = $('#app'), modal = $('#modal'), deck = window.DECK;
+const app = $('#app'), modal = $('#modal'), deck = window.DECK || [];
 const card = Object.fromEntries(deck.map(c=>[c.id,c]));
 const groups = ['全部','大阿卡纳','权杖','圣杯','宝剑','星币'];
 const icon = (name,n=20) => `<svg class="glyph" width="${n}" height="${n}" viewBox="0 0 256 256" aria-hidden="true">${GLYPHS[name].map(d=>`<path d="${d}"/>`).join('')}</svg>`;
@@ -394,7 +394,7 @@ function showDetail(id,r){
 function retryMeaning(button){
   button.disabled=true;
   const script=document.createElement('script');
-  const url=new URL($('script[src^="meanings.js"]').src);
+  const url=new URL($('script[src^="meanings.js"]')?.src || 'meanings.js',location.href);
   url.searchParams.set('retry',Date.now());
   script.src=url.href;
   script.onload=script.onerror=()=>{
@@ -529,7 +529,7 @@ function dismiss(){
   close();
 }
 async function act(b){
-  if(turning)return;
+  if(!ready||turning)return;
   const {do:action,id,index,rev}=b.dataset;
   const picking=modal.classList.contains('picker');
   if(action.startsWith('sp-'))return Spreads.act(b);
@@ -608,7 +608,6 @@ async function act(b){
       else{entry.rev=v?.rev||0;changed(false);await save(true)}
       break;
     }
-    case 'retry':await start();break;
   }
 }
 document.addEventListener('click',e=>{
@@ -634,7 +633,7 @@ document.addEventListener('input',({target:t})=>{
   }
 });
 document.addEventListener('keydown',e=>{
-  if(turning)return;
+  if(!ready||turning)return;
   if(e.key==='Enter'&&!e.isComposing&&e.target.id==='findCard'){
     e.preventDefault();$('#grid .tile:not(:disabled)')?.click();return;
   }
@@ -674,7 +673,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('focus',refresh);
 window.addEventListener('beforeunload',e=>{
-  if(dirty()||Spreads.pending()){keepDraft();e.preventDefault();e.returnValue=''}
+  if(ready&&(dirty()||Spreads.pending())){keepDraft();e.preventDefault();e.returnValue=''}
 });
 function route(){
   const dest=location.hash.slice(1);
@@ -690,12 +689,20 @@ async function start(){
     app.innerHTML='<div class="paper loading"><h2>打开晨风塔罗</h2><p>双击项目中的「启动晨风.command」即可打开日记。</p><a href="http://127.0.0.1:47281/">前往本机日记</a></div>';return;
   }
   try{
-    const state=await api('state');journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
+    if(!deck.length||!window.GLYPHS||typeof browserJournal==='undefined'||typeof Spreads==='undefined'||typeof Cloud==='undefined')
+      throw new Error('页面没有加载完整，请重新打开。');
+    // Only retry a stalled read. Never start with a fabricated empty journal.
+    const state=await api('state').catch(err=>{
+      if(err.storageTimeout)return api('state');
+      throw err;
+    });
+    journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
     Cloud.start();
     Spreads.update(state);ready=true;[view,day]=route();month=day.slice(0,7);loadEntry();render();
   }catch(err){
     console.error(err);ready=false;
-    app.innerHTML=`<div class="paper loading"><p>${esc(err.message)}</p>${btn('retry','ArrowsClockwise','重新连接','primary')}</div>`;
+    app.innerHTML=`<div class="paper loading" role="alert"><p>${esc(err.message)}</p><button type="button" class="primary">重新打开</button></div>`;
+    $('button',app).onclick=()=>location.reload();
   }
 }
 try{theme(localStorage.getItem('mw-star-paper')||'dark')}catch{theme('dark')}

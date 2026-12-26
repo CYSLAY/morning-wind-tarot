@@ -18,13 +18,13 @@
 <script defer src="deck.js"></script>
 <script defer src="meanings.js?v=atlas-1"></script>
 <script defer src="icons.js"></script>
-<script defer src="browser-journal.js?v=36-2"></script>
+<script defer src="browser-journal.js?v=37"></script>
 <script defer src="cloud-config.js?v=36-2"></script>
 <script defer src="sync-store.js?v=36-2"></script>
 <script defer src="cloud.js?v=36-2"></script>
 <script defer src="cloud-ui.js?v=36-2"></script>
 <script defer src="spreads.js?v=36-2"></script>
-<script defer src="app.js?v=36-2"></script>
+<script defer src="app.js?v=37"></script>
 </head>
 <body>
 <a class="skip" href="#app">跳到日记</a>
@@ -36,7 +36,17 @@
   <div class="tools" id="tools"></div>
  </div>
 </header>
-<main id="app" tabindex="-1"><div class="loading">正在打开日记…</div></main>
+<main id="app" tabindex="-1"><div id="opening" class="loading" role="status">正在打开日记…</div></main>
+<script>
+// Remain usable even if the main script fails before start() can run.
+setTimeout(function(){
+  const box=document.getElementById('opening');
+  if(!box)return;
+  box.className='paper loading';
+  box.innerHTML='<p>日记暂时没能打开。请重新加载，无需清除浏览器数据。</p><button class="primary" type="button">重新打开</button>';
+  box.querySelector('button').onclick=function(){location.reload()};
+},11000);
+</script>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div role="status" aria-live="polite" id="toast"></div>
 <noscript>请打开浏览器的 JavaScript 功能，再使用晨风塔罗。</noscript>
