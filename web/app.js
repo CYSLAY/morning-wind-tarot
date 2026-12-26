@@ -19,6 +19,7 @@ const pos = rev=>rev?'逆位':'正位';
 const cardVersions = {M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
 for(const id of ['C08','C14','S02','S04','S07','S11','S12','W05'])cardVersions[id]='3.5.4';
 for(const id of ['W10','M16','W05','C03','C11','S01'])cardVersions[id]='3.5.5';
+cardVersions.M10='3.5.6';
 const cardUrl = (id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${cardVersions[id]||'3.5'}`;
 const art = (id, rev=false, full=false, eager=full) => `<img src="${cardUrl(id,full)}" class="art${rev?' reverse':''}" width="916" height="1717" ${eager?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
 const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
