@@ -28,7 +28,7 @@ const server=http.createServer((req,res)=>{
     p.setDefaultTimeout(10000);
     const url='http://127.0.0.1:'+server.address().port+'/';
     const cachePrefix='morning-wind:'+url+':public-v';
-    const revised={M14:'3.5.1',W10:'3.5.2'};
+    const revised={M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
     const current=Object.entries(revised).flatMap(([id,version])=>[
       '/cards/thumb/'+id+'.webp?v='+version,'/cards/'+id+'.webp?v='+version
     ]);
@@ -38,10 +38,10 @@ const server=http.createServer((req,res)=>{
     await p.evaluate(async ([name,thumb])=>{
       const cache=await caches.open(name);
       await cache.put(thumb,new Response('obsolete'));
-    },[cachePrefix+'40','/cards/thumb/W10.webp?v=3.5']);
+    },[cachePrefix+'41','/cards/thumb/C03.webp?v=3.5']);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'41']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'42']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -86,6 +86,6 @@ const server=http.createServer((req,res)=>{
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v41 cache upgrade, W10 and M14 legacy/current images, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v42 cache upgrade, C03, W10 and M14 legacy/current images, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
