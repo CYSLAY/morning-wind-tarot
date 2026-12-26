@@ -280,6 +280,13 @@ async function review({p,click,width}){
   assert.equal(new Set(saved.cards.map(c=>c.card)).size,3);
   await p.reload();
   const rows=p.locator('.sp-entry');
+  const excerpt=rows.filter({hasText:'本周的计划'}).locator('.sp-excerpt span');
+  for(const size of [320,390,1280]){
+    await width(size);
+    const lines=await excerpt.evaluate(el=>el.clientHeight/parseFloat(getComputedStyle(el).lineHeight));
+    assert.ok(Math.abs(lines-2)<0.1,'two lines of reading preview at '+size);
+  }
+  await width(390,844);
   await p.fill('#sp-search','筛选姓名');
   await click('sp-unread');assert.equal(await rows.count(),1);
   assert.ok((await rows.innerText()).includes('回顾样本 2'));
