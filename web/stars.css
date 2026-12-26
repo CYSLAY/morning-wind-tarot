@@ -48,9 +48,6 @@
 .cover:after{border-radius:inherit;position:absolute;content:'';inset:0;opacity:0;background:linear-gradient(128deg,transparent 16%,#fffbe35e 40%,transparent 64%);pointer-events:none;transition:opacity .2s ease}
 .turning .back{cursor:progress}
 .turning .back{transform:none}
-.turning .cover:after{opacity:1}
-.turning .turn-card{will-change:transform}
-.turning .stage{overflow:visible}
 .tap-hint{gap:14px}
 .tap-hint i{display:block;width:42px;height:1px;background:linear-gradient(90deg,transparent,currentColor);position:relative}
 .tap-hint i:after{position:absolute;content:'';width:5px;height:5px;background:currentColor;right:0;top:-2px;transform:rotate(45deg)}

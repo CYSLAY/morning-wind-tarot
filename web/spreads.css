@@ -158,7 +158,7 @@
 .sp-card{display:block;position:relative;width:100%;aspect-ratio:916/1717;perspective:900px;border-radius:6.55%/3.5%;box-shadow:0 8px 25px #0305198c,0 0 34px #6f9cee3d;transition:transform .25s var(--ease-out),box-shadow .25s}
 .sp-slot .card-side{box-shadow:none}
 .sp-card img{width:100%;height:100%}
-@media(hover:hover){.sp-slot:hover .sp-card{transform:translateY(-5px);box-shadow:0 10px 26px #030519be,0 0 36px #dfbd7266}}
+@media(hover:hover) and (pointer:fine){.sp-slot:hover .sp-card{transform:translateY(-5px);box-shadow:0 10px 26px #030519be,0 0 36px #dfbd7266}}
 .sp-position,.sp-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:24px;text-shadow:0 1px 6px #060b20,0 1px 5px #060b20}
 .sp-position{font:600 17px/25px var(--serif);margin-top:13px;letter-spacing:.05em}
 .sp-position b{font:16px var(--latin);color:var(--cream);margin-right:7px}

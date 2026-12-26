@@ -43,28 +43,7 @@ const Sky=(()=>{
     return pair?'--aura:#'+pair[0]+';--echo:#'+pair[1]:'';
   }
 
-  // Two short fans of light travel out from the hinge. Their lifetime is
-  // shorter than the existing flip, so drawing is never held up by decoration.
-  function trail(host,ms,small=false){
-    if(!host||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    const field=document.createElement('span');
-    field.className='star-trail';
-    field.setAttribute('aria-hidden','true');
-    const count=small?8:18;
-    for(let i=0;i<count;i++){
-      const star=document.createElement('i');
-      const side=i%2?1:-1,depth=(i*7%13)/13;
-      star.style.cssText='--from:'+side*(16+depth*25)+'%;--to:'+side*(62+(i*13%41))+
-        '%;--y:'+(9+(i*29%85))+'%;--rise:'+(-3-(i*11%20))+'%;--size:'+
-        (i%5===0?6.9:1.35+depth*.95)+'%;animation-duration:'+Math.round(ms*.49)+
-        'ms;animation-delay:'+Math.round(ms*(.30+depth*.2))+'ms';
-      field.append(star);
-    }
-    host.append(field);
-    setTimeout(()=>field.remove(),ms);
-  }
-
-  // Small engraved horizon used in the letterhead and on the undrawn page.
+  // Small engraved horizon used in the letterhead.
   function plate(){
     return `<svg class="celestial-plate" aria-hidden="true" viewBox="0 0 216 102" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round">
       <path d="M36 72A77 77 0 0 1 180 72M53 68A61 61 0 0 1 163 68" opacity=".52" stroke-width=".85"/>
@@ -85,5 +64,5 @@ const Sky=(()=>{
     </svg>`;
   }
   clock();
-  return {clock,color,trail,plate};
+  return {clock,color,plate};
 })();

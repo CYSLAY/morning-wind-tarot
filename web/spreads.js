@@ -126,7 +126,7 @@ const Spreads = (() => {
     }
     return (await writing)&&(changed?flush():true);
   }
-  function load(record,draft=false){
+  function load(record,draft=false,deal=false){
     if($('#sp-list')){
       const row=document.querySelector('.sp-entry[data-id="'+record.id+'"]');
       if(row)listAnchor={id:record.id,top:row.getBoundingClientRect().top,y:window.scrollY};
@@ -135,6 +135,7 @@ const Spreads = (() => {
     }
     close();work=record;listView=false;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
     editSeq++;remember();editor();window.scrollTo(0,0);
+    if(deal&&!manual)Ritual.deal();
   }
   function dimensions(layout){
     const xs=layout.positions.map(p=>p.x),ys=layout.positions.map(p=>p.y);
@@ -173,7 +174,7 @@ const Spreads = (() => {
     const board=listView?'sp-positions':`sp-board${compact?' compact':''}${dim.celtic?' sp-celtic':''}`;
     $('#sp-table').innerHTML=`<div class="sp-heading">
         ${btn('sp-layout','',`${diagram(layout)}<span>${esc(layout.name)}</span>${icon('CaretDown',17)}`,'sp-title','选择牌阵')}
-        <span class="sp-progress">${n} / ${total} 张</span>
+        <span class="sp-progress" role="status">${n} / ${total} 张</span>
         ${btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view')}
       </div>
       ${next<0?'':`<div class="sp-modes" role="group" aria-label="录牌方式">${choices}</div>`}
@@ -185,6 +186,7 @@ const Spreads = (() => {
           btn('sp-next',manual?'Cards':'Sparkle',`<span>${manual?'选':'抽'}第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next')}
         ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
       </div>`;
+    if(next>=0&&!manual)$('#sp-table .sp-slot[data-index="'+next+'"]').setAttribute('data-next','');
     statusLine();
   }
   // Show the full question and reading without nested scrolling.
@@ -254,26 +256,33 @@ const Spreads = (() => {
         close();work.cards[j]=item;mark(false);table();await flush();
       }});
   }
-  async function flip(button,j){
+  async function flip(button,j,instant){
     const used=exclusions(j),pool=deck.filter(c=>!used.has(c.id));
     const chosen=drawFromDeck(pool),hash=location.hash,wasEditor=history.state?.spreadEditor;
     turning=true;
     work.cards[j]=chosen;mark(false);
-    const saved=flush();
+    const controller=new AbortController();
+    const saved=flush().then(ok=>{if(!ok)controller.abort();return ok});
+    let target,revealed;
+    function place(){
+      table();
+      target=$(`.sp-slot[data-index="${j}"] .sp-card`);
+      return target;
+    }
     try{
-      const frame=$('.turn-card',button);
-      if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&frame.animate){
-        $('.reveal',frame).innerHTML=art(chosen.card,chosen.reversed,false,true);
-        await Promise.race([$('.reveal img',frame).decode().catch(()=>{}),new Promise(r=>setTimeout(r,700))]);
-        Sky.trail(frame.parentElement,660,true);
-        await frame.animate([{transform:'rotateY(0)'},{transform:'translateY(-5%) rotateY(85deg) scale(1.04)'},{transform:'rotateY(180deg)'}],
-          {duration:660,fill:'forwards',easing:'cubic-bezier(.34,.02,.2,1)'}).finished.catch(()=>{});
-      }
+      if(!instant)revealed=await Ritual.reveal($('.sp-card',button),chosen,place,controller.signal);
       await saved;
     }finally{
-      turning=false;table();
-      $(`.sp-slot[data-index="${j}"]`).focus({preventScroll:true});
+      turning=false;
+      if(!target)place();
       if(location.hash!==hash||(wasEditor&&!history.state?.spreadEditor))go(...route());
+      else if(!modal.open&&!controller.signal.aborted){
+        target.closest('.sp-slot').focus({preventScroll:true});
+        if(revealed){
+          Ritual.glow(target);
+          Ritual.glow($('.sp-slot[data-next] .sp-card'),200);
+        }
+      }
     }
   }
   function cardActions(preview){
@@ -402,7 +411,7 @@ const Spreads = (() => {
       ${Object.keys(templates).length?'<h3>我的牌阵</h3>'+Object.values(templates).map(option).join(''):''}
       <h3>经典牌阵</h3>${presets.map(option).join('')}`,'sp-dialog');
   }
-  function use(t){
+  function use(t,instant=false){
     const layout={name:t.name,positions:copy(t.positions)};
     if(JSON.stringify(work.layout)===JSON.stringify(layout))return close();
     if(filled(work)){
@@ -411,6 +420,7 @@ const Spreads = (() => {
         <div class="actions">${btn('close','','取消','secondary')}${btn('sp-switch','','新记录','primary')}</div>`);
     }else{
       work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();
+      if(!instant&&!manual)Ritual.deal();
       if(work.rev||changed)mark();
       remember();
     }
@@ -463,7 +473,7 @@ const Spreads = (() => {
     selected=j;
     showDetail(item.card,item.reversed);
   }
-  async function act(b){
+  async function act(b,instant=false){
     const {do:action,id,index,kind}=b.dataset,j=Number(index);
     if(view!=='spreads')return;
     switch(action){
@@ -483,7 +493,7 @@ const Spreads = (() => {
         if(manual)pick(j);
         else{
           slot.scrollIntoView({block:'nearest'});
-          await flip(slot,j);
+          await flip(slot,j,instant);
         }
         break;
       }
@@ -491,7 +501,7 @@ const Spreads = (() => {
       case 'sp-slot':{
         if(work.cards[j])inspectSlot(j);
         else if(manual)pick(j);
-        else await flip(b,j);
+        else await flip(b,j,instant);
         break;
       }
       case 'sp-orient':{
@@ -512,18 +522,18 @@ const Spreads = (() => {
         work.cards[selected]=null;
         close();mark(false);table();await flush();break;
       case 'sp-replace':pick(selected);break;
-      case 'sp-new':if(await flush())load(fresh(work?.layout));break;
+      case 'sp-new':if(await flush())load(fresh(work?.layout),false,!instant);break;
       case 'sp-start':{
         const t=templates[id]||presets[+id];
-        if(t)load(fresh({name:t.name,positions:t.positions}));
+        if(t)load(fresh({name:t.name,positions:t.positions}),false,!instant);
         break;
       }
       case 'sp-design':load(fresh());builder();break;
       case 'sp-layout':if(await flush())layouts();break;
-      case 'sp-use':use(templates[id]||presets[+id]);break;
+      case 'sp-use':use(templates[id]||presets[+id],instant);break;
       case 'sp-switch':{
         const draft=fresh(design);draft.question=work.question;draft.querent=querent(work);
-        load(draft);if(draft.question||draft.querent)mark();break;
+        load(draft,false,!instant);if(draft.question||draft.querent)mark();break;
       }
       case 'sp-create':builder();break;
       case 'sp-edit':builder(templates[id]);break;

@@ -203,51 +203,19 @@ function dailyCover(c,r){
   </div>`;
   status();
 }
-async function turnCard(button,choice){
-  const frame=$('.turn-card',button),front=$('.reveal',button);
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!frame.animate)return;
-  front.innerHTML=art(choice.card,choice.reversed,true);
-  const img=$('img',front);
-  const decoded=img.decode().then(()=>true,()=>false);
-  const timeout=ms=>new Promise(resolve=>setTimeout(()=>resolve(false),ms));
-  // Keep a visible face through the turn even on a slower phone connection.
-  if(!await Promise.race([decoded,timeout(400)])){
-    const preview=img.cloneNode();
-    preview.src=cardUrl(choice.card);
-    const small=preview.decode().then(()=>true,()=>false);
-    await Promise.race([decoded.then(ok=>ok||small),small.then(ok=>ok||decoded),timeout(1400)]);
-    if((!img.complete||!img.naturalWidth)&&preview.complete&&preview.naturalWidth){
-      img.replaceWith(preview);
-      decoded.then(ok=>{if(ok)preview.replaceWith(img)});
-    }
-  }
-  const move='cubic-bezier(0.45, 0, 0.35, 1)';
-  const ease='cubic-bezier(0.23, 1, 0.32, 1)';
-  // Two rigid surfaces share a hinge. The orientation only applies to the face image.
-  Sky.trail(button,900);
-  const lift=frame.animate([
-    {transform:'translateY(0) rotateY(0deg) scale(1)',offset:0,easing:ease},
-    {transform:'translateY(-2.7%) rotateY(-9deg) scale(1.035)',offset:.18,easing:move},
-    {transform:'translateY(-2.7%) rotateY(180deg) scale(1.035)',offset:.81,easing:ease},
-    {transform:'translateY(0) rotateY(180deg) scale(1)',offset:1}
-  ],{duration:900,fill:'forwards'});
-  $('.orbit').animate([{opacity:.62},{opacity:1,offset:.5},{opacity:.62}],{duration:900});
-  await lift.finished.catch(()=>{});
-}
-async function draw(){
+async function draw(instant){
   if(turning||view!=='day'||entry.card||journal[day]||busy||modal.open)return;
   const button=$('.back');
   if(!button)return;
-  const selected=day,previousHash=location.hash,deskTop=$('.stage').getBoundingClientRect().top;
+  const selected=day,previousHash=location.hash;
   turning=true;editSeq++;
   const focused=document.activeElement===button;
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const desk=$('.desk');
   desk.classList.add('turning');
   desk.setAttribute('aria-busy','true');
   button.setAttribute('aria-disabled','true');
   const caption=$('.tap-hint span');
-  let result,existing=false;
+  let result,face,existing=false;
   try{
     if(browserJournal){
       caption.textContent='正在核对当天的记录…';
@@ -268,17 +236,16 @@ async function draw(){
       }
     }
     journal[selected]=result;
-    if(!existing)await turnCard(button,result);
+    if(!existing&&!instant)face=await Ritual.reveal(button,result);
   }finally{
     turning=false;editSeq++;
     if(result){
-      const face=$('.reveal img',button);
       entry={...result};dayDetails=false;morningOpen=!existing;keepDraft();drawDay();
-      if(face)$('.big-card .art').replaceWith(face);
-      if(!reduce){
-        $('.cover-actions').animate([{opacity:.6},{opacity:1}],{duration:200,easing:'ease'});
-        const delta=deskTop-$('.stage').getBoundingClientRect().top;
-        if(Math.abs(delta)>1)$('.stage').animate([{transform:'translateY('+delta+'px)'},{transform:'translateY(0)'}],{duration:250,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
+      if(face){
+        $('.big-card .art').replaceWith(face);
+        Ritual.glow($('.big-card'));
+        $('.cover-actions').animate([{opacity:.55,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],
+          {duration:200,easing:'cubic-bezier(.23,1,.32,1)'});
       }
       if(focused)$('.big-card').focus({preventScroll:true});
       if(existing)memo('已载入另一端的记录');
@@ -648,7 +615,7 @@ function dismiss(){
   }
   close();
 }
-async function act(b){
+async function act(b,instant=false){
   if(!ready||turning)return;
   // A tap on resume can arrive before focus, visibilitychange or the next poll.
   const previous=day,hadCard=!!entry.card;
@@ -659,7 +626,7 @@ async function act(b){
   if(action.startsWith('personal-'))return Personal.act(b);
   if(action.startsWith('recap-'))return Recap.act(b);
   if(action.startsWith('backup-'))return Backup.act(b);
-  if(action.startsWith('sp-'))return Spreads.act(b);
+  if(action.startsWith('sp-'))return Spreads.act(b,instant);
   if(action.startsWith('cloud-'))return CloudUI.act(b);
   switch(action){
     case 'close':dismiss();break;
@@ -678,7 +645,7 @@ async function act(b){
       month=(action==='thisMonth'?today():iso(d)).slice(0,7);
       historyQuery=$('#findText').value='';calendar();timeline();break;
     }
-    case 'draw':await draw();break;
+    case 'draw':await draw(instant);break;
     case 'day-detail':openDayDetails();break;
     case 'day-cover':await backToCard();break;
     case 'am':case 'pm':case 'editMorning':
@@ -766,7 +733,7 @@ async function act(b){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-do]');
-  if(b && !b.disabled)act(b).catch(err=>{console.error(err);memo(err.message,4500)});
+  if(b && !b.disabled)act(b,e.isTrusted&&e.detail===0).catch(err=>{console.error(err);memo(err.message,4500)});
 });
 modal.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
 modal.addEventListener('click',e=>{

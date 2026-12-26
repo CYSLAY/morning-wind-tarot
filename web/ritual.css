@@ -1,0 +1,78 @@
+/* A temporary stage. All placement uses the card's measured border box. */
+.draw-source{opacity:0}
+.draw-ritual{
+  position:fixed;inset:0;isolation:isolate;z-index:15;contain:strict;
+  overflow:hidden;pointer-events:none;color:#ffdd94;
+  --diameter:calc(var(--size) * 2.68);--height:calc(var(--size) * 1717 / 916)
+}
+.ritual-veil,.ritual-sky,.ritual-flight,.ritual-sky>svg,.ritual-orbit,
+.ritual-orbit svg,.ritual-nebula,.ritual-sun,.ritual-beam{
+  display:block;position:absolute;inset:0;width:100%;height:100%
+}
+.ritual-veil{
+  background:radial-gradient(ellipse at var(--cx) var(--cy),#1522439c 0%,#060a20dc 53%,#03061bef 100%)
+}
+.ritual-sky,.ritual-flight{
+  inset:auto;top:var(--cy);left:var(--cx);
+  width:var(--diameter);height:var(--diameter);
+  margin:calc(var(--diameter) * -.5)
+}
+.ritual-nebula{
+  border-radius:50%;opacity:.54;
+  background:radial-gradient(circle,#fff3cd 0%,#ffe29d66 21%,transparent 47%),
+    radial-gradient(ellipse at 65% 38%,var(--aura),transparent 48%),
+    radial-gradient(ellipse at 34% 65%,var(--echo),transparent 47%);
+  mask-image:radial-gradient(closest-side,#000 22%,#000b 57%,transparent)
+}
+.ritual-rim{color:#ffda91}
+.ritual-rose{color:#fff3c6;opacity:.85}
+.ritual-sun{
+  opacity:0;border-radius:50%;
+  background:repeating-conic-gradient(from 12deg,transparent 0deg 5deg,#fff4cb55 5.2deg,transparent 6deg 15deg),
+    repeating-conic-gradient(#fff1b92e 0deg,transparent 3deg 19deg,#fffbe640 22deg,transparent 24deg 36deg);
+  mask-image:radial-gradient(closest-side,transparent 5%,#000 36%,transparent)
+}
+.ritual-orbit{transform:rotate(-31deg) scaleY(.44);color:#fff3c7}
+.ritual-orbit.orbit-2{transform:rotate(32deg) scaleY(.53);color:#bbeaff}
+.ritual-beam{
+  opacity:0;
+  background:radial-gradient(ellipse 4% 47%,#fffde9 0%,#fff2adbd 16%,#ffcc7126 55%,transparent),
+    radial-gradient(ellipse 49% 1.5%,#fffde9 5%,#ffecc28f 35%,transparent),
+    radial-gradient(closest-side,#fff9daea,#ffce6866 28%,transparent 69%)
+}
+.ritual-flight{
+  width:var(--size);height:var(--height);
+  margin:calc(var(--height) * -.5) 0 0 calc(var(--size) * -.5);
+  border-radius:6.55%/3.5%;perspective:1400px
+}
+.ritual-flight .card-side{
+  overflow:hidden;background:#13203e;
+  box-shadow:0 0 0 1px #fff0c5,0 0 12px #ffde8eaa,0 0 42px #ffbf5255,0 16px 42px #05061996
+}
+.ritual-flight .reveal{
+  opacity:0;
+  box-shadow:0 0 0 1px #fffae4,0 0 18px #fff2c99c,0 0 46px var(--aura),0 14px 48px #02051a94
+}
+.ritual-flight .art{width:100%;height:100%}
+.ritual-flight .foil{
+  position:absolute;inset:0;border-radius:inherit;
+  background:linear-gradient(113deg,transparent 17%,#fff2ae24 29%,#ffffec8a 38%,#fff4db22 43%,transparent 51%,#fffcdb4a 57%,transparent 62%)
+}
+.ritual-flight .reveal .foil{opacity:.67}
+.star-trail i{
+  display:block;position:absolute;aspect-ratio:1;background:#fff8cf;
+  border-radius:50%;box-shadow:0 0 5px 1px #ffd579c7
+}
+.star-trail i:nth-child(3n){background:#d1faff;box-shadow:0 0 6px 1px #92eaffc2}
+.star-trail .spark{
+  clip-path:polygon(50% 0,59% 39%,100% 50%,59% 61%,50% 100%,41% 61%,0 50%,41% 39%);
+  background:#ffedb1
+}
+.landing-light{
+  position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 0 0 1px #fff4ce,0 0 12px #ffcf69ae,0 0 29px var(--aura)
+}
+.sp-slot[data-next] .sp-position b{color:#ffe3a8;text-shadow:0 0 8px #fcbe698a}
+@media(prefers-reduced-motion:reduce){
+  .draw-ritual,.landing-light{display:none}
+}

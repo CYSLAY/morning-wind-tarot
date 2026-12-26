@@ -90,28 +90,6 @@
 .library .in-journal .glyph{width:12px;height:12px}
 .library .tile:has(.in-journal){color:var(--gold)}
 
-/* Stars have no hit area, independent animation clocks or persistent layers. */
-main:has(.star-trail){overflow-x:clip}
-.sp-card:has(.star-trail){z-index:2}
-.star-trail{pointer-events:none;position:absolute;inset:0;z-index:2;display:block;isolation:isolate}
-.star-trail i{
-  display:block;position:absolute;inset:0;
-  animation-name:take-flight;animation-fill-mode:both;animation-timing-function:cubic-bezier(.19,.68,.28,1)
-}
-.star-trail i:before{
-  content:'';display:block;position:absolute;left:50%;top:var(--y);width:var(--size);aspect-ratio:1;
-  background:#fff5cd;border-radius:50%;box-shadow:0 0 7px 1px #ffbf5bbb
-}
-.star-trail i:nth-child(5n+1):before{
-  border-radius:0;clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)
-}
-.star-trail i:nth-child(3n):before{background:#c5eaff;box-shadow:0 0 6px #87c5ff}
-@keyframes take-flight{
-  0%{opacity:0;transform:translate(var(--from),4%) scale(.8)}
-  15%{opacity:1}
-  50%{opacity:.93;animation-timing-function:ease-in}
-  100%{opacity:0;transform:translate(var(--to),var(--rise))}
-}
 @media(max-width:980px) and (min-width:761px){
   .intro.long>.celestial-plate{width:21%;top:16%}
 }
@@ -138,6 +116,5 @@ main:has(.star-trail){overflow-x:clip}
   .day-compact .intro>.celestial-plate{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .star-trail{display:none}
   .desk .big-card:hover,.sp-slot:hover .sp-card,.tile:hover span{transform:none}
 }
