@@ -177,6 +177,59 @@ async function flows({p,click,width}){
   console.log('Search, unfinished filter, list draws, preview isolation, explicit changes, removal, status, export and 78 thumbnails verified');
 
 }
+async function names({p,click,width}){
+  await width(320,760);
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await p.goto(base+'#spreads');await click('sp-new');
+  const field=p.getByLabel('问卜人',{exact:true}),rows=p.locator('.sp-entry');
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const records=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
+  const save=async()=>{await click('sp-save');await wait()};
+  assert.equal(await field.inputValue(),'');
+  assert.equal(await field.getAttribute('maxlength'),'80');
+  assert.equal(await field.getAttribute('placeholder'),'输入姓名（选填）');
+  await field.fill('　 ');assert.ok(await p.isDisabled('#sp-save'));
+  await p.fill('#sp-question','模拟记录');await save();
+  const [old]=await records();
+  assert.ok(!Object.hasOwn(old,'querent'));
+  await p.reload();await rows.first().click();
+  assert.equal(await field.inputValue(),'');
+  await field.fill('  ');await save();
+  assert.deepEqual(await records(),[old],'blank name on a legacy record is not a change');
+
+  const name='林 <b>Ada</b> "月"',raw='　'+name+' ';
+  await field.fill(raw);await wait();
+  assert.equal((await records())[0].querent,name);
+  assert.equal(await field.inputValue(),raw,'autosave leaves the active input alone');
+  await click('sp-layout');await click('sp-use',1);await wait();
+  assert.equal((await records())[0].querent,name);
+  await click('sp-slot');await wait();
+  await click('sp-layout');await click('sp-use',2);await click('sp-switch');await wait();
+  assert.equal(await field.inputValue(),name);
+  assert.deepEqual((await records()).map(s=>s.querent),[name,name]);
+  const long='叶'.repeat(80);
+  await field.fill(long);await save();
+  await click('sp-history');await p.waitForSelector('#sp-list');
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  await p.fill('#sp-search','ada');assert.equal(await rows.count(),1);
+  assert.equal(await rows.locator('.sp-who').textContent(),name);
+  assert.equal(await rows.locator('.sp-who b').count(),0);
+  await rows.click();assert.equal(await field.inputValue(),name);
+  await click('sp-history');await p.fill('#sp-search','叶');await rows.click();
+  assert.equal(await field.inputValue(),long);
+  await width(1280);
+  await field.fill('');await save();
+  const cleared=(await records()).find(r=>r.id!==old.id);
+  assert.ok(!Object.hasOwn(cleared,'querent'));
+  // A competing name-only edit must not be mistaken for an identical retry.
+  await field.fill('本页');
+  await p.evaluate(r=>api('spreads/'+r.id,'PUT',{...r,querent:'另一页'}),cleared);
+  await click('sp-save');await click('sp-remote');
+  assert.equal(await field.inputValue(),'另一页');
+  await click('sp-new');assert.equal(await field.inputValue(),'');
+  assert.equal((await records()).length,2);
+  console.log('Optional querent, legacy records, search, escaping, templates, autosave, clearing and conflict passed');
+}
 async function migration({p,c,click,width}){
   // Seed a v1 database in a temporary browser context. No real diaries used.
   await width(360,794);await p.goto(base+'moon.svg');
@@ -230,4 +283,4 @@ async function migration({p,c,click,width}){
   console.log('Migration v1, IME, multi-tab conflict, 15 positions, template, Celtic, light mode passed');
 
 }
-run(flows).then(()=>run(migration)).catch(e=>{console.error(e);process.exitCode=1});
+run(flows).then(()=>run(migration)).then(()=>run(names)).catch(e=>{console.error(e);process.exitCode=1});

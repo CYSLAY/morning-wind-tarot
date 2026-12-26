@@ -254,6 +254,42 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(self.api(SPREAD, 'PUT', READING)['rev'], 4)
         self.assertEqual(self.api(TEMPLATE, 'PUT', dict(LAYOUT, rev=0))['rev'], 4)
 
+    def test_querent_preserved_for_older_editors(self):
+        old = self.api(SPREAD, 'PUT', READING)
+        self.assertNotIn('querent', old)
+        self.assertEqual(self.api(SPREAD, 'PUT', dict(old, querent=' \t　')), old)
+        name = '𠮷' * 80
+        saved = self.api(SPREAD, 'PUT', dict(old, querent='　' + name + ' '))
+        self.assertEqual(saved['rev'], 2)
+        self.assertEqual(saved['querent'], name)
+        legacy = dict(READING, rev=2)
+        self.assertEqual(self.api(SPREAD, 'PUT', legacy), saved)
+        changed = self.api(SPREAD, 'PUT', dict(legacy, notes='旧客户端更新'))
+        self.assertEqual(changed['querent'], name)
+        self.assertEqual(self.api(SPREAD, 'PUT', dict(saved, querent=''), expected=409)['current'], changed)
+        cleared = self.api(SPREAD, 'PUT', dict(changed, querent=''))
+        self.assertNotIn('querent', cleared)
+        self.assertEqual(cleared['rev'], 4)
+        self.assertEqual(server.Journal(self.service.directory).state()['spreads'][ITEM_ID], cleared)
+
+    def test_querent_backup_and_validation(self):
+        data = dict(name='晨风塔罗', entries=[], spreads=[dict(READING, id=ITEM_ID)])
+        old = self.api(PREVIEW, 'POST', data)[0]
+        self.assertNotIn('querent', old['value'])
+        for invalid in [None, False, [], '𠮷' * 81, '\n甲', '乙\r', '甲\x00乙', '\u2028甲', '乙\u2029']:
+            self.api(SPREAD, 'PUT', dict(READING, querent=invalid), expected=400)
+            self.api(IMPORT, 'POST', dict(data, spreads=[dict(READING, id=ITEM_ID, querent=invalid)]),
+                     expected=400)
+        named = dict(data, schemaVersion=2, spreads=[dict(READING, id=ITEM_ID, querent='  甲 乙　')])
+        self.assertEqual(self.api(PREVIEW, 'POST', named)[0]['value']['querent'], '甲 乙')
+        self.assertEqual(self.api(IMPORT, 'POST', named)['count'], 1)
+        self.assertEqual(self.api()['spreads'][ITEM_ID]['querent'], '甲 乙')
+        self.assertEqual(self.api(PREVIEW, 'POST', data)[0]['status'], 'different')
+        self.assertEqual(self.api(PREVIEW, 'POST', named)[0]['status'], 'same')
+        self.api(IMPORT, 'POST', dict(data, spreads=[dict(READING, id='f' * 32)]))
+        self.assertNotIn('querent', self.api()['spreads']['f' * 32])
+        self.assertEqual(self.api(SNAPSHOT)['spreads'][0]['querent'], '甲 乙')
+
     def test_spread_validation(self):
         for key in ['a' * 31, '1' * 33, 'A' * 32, 'z' * 32, '../templates/' + ITEM_ID, ITEM_ID + '/']:
             self.api('/api/spreads/' + key, 'PUT', READING, expected=404)

@@ -155,6 +155,45 @@ async function test(db) {
   assert.deepEqual((await write(day,5,entry)).row.value,entry);
   assert.deepEqual((await history(day)).slice(1),[newDay.row,...prior]);
   assert.equal((await write(key,1,null)).row.value,null);
+  // Upgrade populated journals without rewriting existing versions.
+  const before=await all(), oldVersions=await history(spread);
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync(path.resolve(__dirname,
+    '../supabase/migrations/20261226000300_spread_querent.sql'),'utf8'));
+  await db.exec('set role anon');
+  await denied(write(spread,52,reading));
+  await db.exec('set role authenticated');
+  await login(other);
+  await denied(write(spread,52,reading));
+  await login(owner);
+  await denied(get("select mw_private.valid('spreads/a',null) as data"));
+  await denied(get("select mw_private.valid_before_querent('spreads/a',null) as data"));
+  assert.deepEqual(await all(),before);
+  assert.deepEqual(await history(spread),oldVersions);
+  const named={...reading,querent:'小雨'};
+  const firstName=await write(spread,52,{...named,querent:'　小雨  '});
+  assert.equal(firstName.row.rev,53);
+  assert.deepEqual(firstName.row.value,named);
+  assert.deepEqual(await write(spread,53,reading),firstName);
+  assert.deepEqual(await write(spread,52,{...reading,querent:''}),{ok:false,row:firstName.row});
+  for(const querent of [null,12,[],{},'长'.repeat(81),'a\nb','x\ry','\u2028','\u2029'])
+    await invalid(write(spread,53,{...reading,querent}));
+  await invalid(write(spread,53,{...named,extra:1}));
+  await invalid(write(spread,53,{...named,cards:[card,card]}));
+  await invalid(write(day,6,{...entry,querent:'小雨'}));
+  const edit={...reading,notes:'改动'};
+  assert.deepEqual((await put(spread,53,edit)).row.value,{...edit,querent:named.querent});
+  const renamed=await write(spread,54,{...edit,querent:'𠮷'.repeat(80)});
+  assert.equal(renamed.row.value.querent,'𠮷'.repeat(80));
+  const cleared=await write(spread,55,{...edit,querent:''});
+  assert.deepEqual(cleared.row.value,edit);
+  assert.deepEqual(await write(spread,56,{...edit,querent:'  '}),cleared);
+  assert.deepEqual((await history(spread)).slice(0,2),[cleared.row,renamed.row]);
+  assert.equal((await write(spread,56,null)).row.value,null);
+  assert.deepEqual((await write(spread,57,firstName.row.value)).row.value,named);
+  assert.deepEqual((await all()).find(row=>row.key===spread).value,named);
+  await write(day,6,expanded);
+  await invalid(put(day,7,entry));
   await db.exec(`reset role; delete from auth.identities where user_id='${owner}'; set role authenticated;`);
   await denied(pull);
   await denied(put(day,4,null));

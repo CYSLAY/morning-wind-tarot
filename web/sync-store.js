@@ -107,7 +107,8 @@ const SyncStore = (() => {
                   tx.objectStore(store).put({...address,rev:acknowledged,updatedAt:at,...(value||{deleted:true})});
                 }
                 if(current!==localRev)stale=true;
-                bases.set(key,{key,rev,localRev:acknowledged,...kind==='entries'&&{reviewAware:true}});
+                bases.set(key,{key,rev,localRev:acknowledged,...kind==='entries'&&{reviewAware:true},
+                  ...kind==='spreads'&&{querentAware:true}});
               }
               if(!--remaining){
                 meta.put([...bases.values()],'bases');

@@ -63,14 +63,14 @@ const CloudUI=(()=>{
     if(key.startsWith('entries/'))return key.slice(8)+' · 每日记录';
     if(key.startsWith('insights/'))return '我的牌意 · '+card[key.slice(9,12)].title+' · '+pos(key.endsWith('-1'));
     if(key.startsWith('templates/'))return '自建牌阵 · '+(v?.name||'已删除');
-    return v?v.time.replace('T',' ')+' · '+(v.question.trim()||v.layout.name):'已删除的牌阵';
+    return v?[v.time.replace('T',' '),v.querent,v.question.trim()||v.layout.name].filter(Boolean).join(' · '):'已删除的牌阵';
   }
   const describe=({value:v})=>{
     if(!v)return '已删除';
     const face=x=>x?card[x.card].title+' · '+pos(x.reversed):'未抽';
     if('summary' in v)return [v.keywords&&'关键词　'+v.keywords,v.summary||'尚未填写个人牌意'].filter(Boolean).join('\n');
     if(v.card)return [face(v),v.morning&&'第一印象　'+v.morning,v.verdict&&verdictLabels[v.verdict],v.pinned&&'代表记录',v.events&&'现实事件　'+v.events,v.reflection&&'我的解读　'+v.reflection].filter(Boolean).join('\n');
-    if(v.cards)return [v.question,v.time.replace('T',' ')+'  '+v.layout.name,...v.cards.map((c,i)=>v.layout.positions[i].label+'　'+face(c)),v.notes].filter(Boolean).join('\n');
+    if(v.cards)return [v.querent&&'问卜人　'+v.querent,v.question,v.time.replace('T',' ')+'  '+v.layout.name,...v.cards.map((c,i)=>v.layout.positions[i].label+'　'+face(c)),v.notes].filter(Boolean).join('\n');
     return [v.name,...v.positions.map((p,i)=>(i+1)+'　'+p.label+'　'+(p.y+1)+' 行 '+(p.x+1)+' 列')].join('\n');
   };
   const preview=(item,title)=>'<div class="compare"><b>'+esc(title)+'</b><small>'+esc(date(item.at))+'</small><p>'+esc(describe(item))+'</p></div>';

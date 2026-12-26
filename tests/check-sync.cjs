@@ -99,6 +99,11 @@ function mock(){
     if((current?.rev||0)!==rev)return send({ok:false,row:current});
     assert.notEqual(value,undefined);
     for(const field of ['date','id','rev','updatedAt','deleted'])assert.ok(!Object.hasOwn(value||{},field));
+    if(key.startsWith('spreads/')&&value!==null){
+      // An explicit empty string clears the name. Stored rows and RPC responses omit it.
+      assert.equal(typeof value.querent,'string','v51 always supplies querent on spread writes');
+      if(value.querent==='')delete value.querent;
+    }else assert.ok(!Object.hasOwn(value||{},'querent'));
     const row={key,rev:rev+1,value,at:new Date().toISOString()};
     if(!logs.has(key))logs.set(key,[]);
     logs.get(key).push(row);
@@ -119,7 +124,7 @@ async function client(browser,server,width,rows,signedIn=true,schema=2){
   p.on('pageerror',e=>server.errors.push(e.message));
   // Seed the exact previous browser schema before any new application code runs.
   await p.goto(base+'moon.svg');
-  await p.evaluate(({db,rows,authKey,owner,signedIn,schema})=>{
+  await p.evaluate(({db,rows,authKey,owner,signedIn,schema,project})=>{
     if(signedIn)localStorage.setItem(authKey,JSON.stringify(owner));
     return new Promise((resolve,reject)=>{
       const r=indexedDB.open(db,schema);
@@ -128,12 +133,19 @@ async function client(browser,server,width,rows,signedIn=true,schema=2){
           const store=r.result.createObjectStore(name,{keyPath:name==='days'?'date':'id'});
           for(const row of rows[name]||[])store.put(row);
         }
-        if(schema>=3)r.result.createObjectStore('sync');
+        if(schema>=3){
+          const sync=r.result.createObjectStore('sync');
+          if(rows.bases){
+            sync.put(project+'/'+owner.user.id,'owner');
+            sync.put(rows.bases,'bases');
+          }
+        }
+        if(schema>=4)r.result.createObjectStore('insights',{keyPath:'id'});
       };
       r.onsuccess=()=>{r.result.close();resolve()};
       r.onerror=()=>reject(r.error);
     });
-  },{db,rows,authKey,owner,signedIn,schema});
+  },{db,rows,authKey,owner,signedIn,schema,project});
   await p.goto(base+'#spreads');
   await p.waitForSelector('#sp-list');
   const click=action=>p.locator('[data-do="'+action+'"]').first().click();
@@ -295,7 +307,7 @@ async function upgradeAndInsights(browser){
   const up='insights/M18-0',down='insights/M18-1';
   const value=({id,date,rev,updatedAt,...v})=>v;
   const prior=await pc.state();
-  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),4);
+  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),5);
   assert.deepEqual(prior.entries[date],legacy.days[0]);
   assert.deepEqual(prior.spreads[spreadID],legacy.spreads[0]);
   assert.deepEqual(prior.templates[templateID],legacy.templates[0]);
@@ -388,7 +400,62 @@ async function upgradeAndInsights(browser){
   assert.deepEqual(await versions(down),[reversed]);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v3 → v4 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
+  console.log('v3 → v5 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
+}
+
+async function spreadQuerent(browser){
+  const server=mock(),pc=await client(browser,server,1280,{});
+  const editedID='c'.repeat(32),key='spreads/'+spreadID,editedKey='spreads/'+editedID;
+  const named={...reading,querent:'小栀'},edited={...reading,querent:'小禾'};
+  await pc.enable();
+  const local=await pc.write(key,{...named,rev:0});
+  assert.equal(local.querent,named.querent);
+  await pc.write(editedKey,{...edited,rev:0});
+  await pc.sync();
+  assert.deepEqual(server.latest(key).value,named);
+  assert.deepEqual(server.latest(editedKey).value,edited);
+
+  // A v4 phone acknowledged these exact cloud revisions but could not persist names.
+  // It edited one reading before upgrading. That edit is not a request to remove the name.
+  const notes='旧手机补写的解读';
+  const phone=await client(browser,server,390,{
+    spreads:[{...old,id:spreadID,...reading},{...old,id:editedID,...reading,rev:old.rev+1,notes}],
+    bases:[key,editedKey].map(k=>({key:k,rev:server.latest(k).rev,localRev:old.rev}))
+  },true,4);
+  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),5);
+  assert.equal((await phone.state()).spreads[spreadID].querent,undefined);
+  await phone.settings();await phone.click('cloud-enable');
+  await phone.p.waitForFunction(()=>Cloud.status().enabled&&!Cloud.status().busy);
+  await phone.close();
+  const received=(await phone.state()).spreads;
+  assert.equal(received[spreadID].querent,named.querent,'unmodified v4 row hydrates even at equal remote revision');
+  assert.equal(received[editedID].notes,notes);
+  assert.deepEqual(await phone.p.evaluate(()=>Cloud.conflicts().map(c=>c.key)),[editedKey]);
+  assert.equal(server.calls.filter(c=>c.device===phone.device&&c.proc==='mw_put').length,0);
+  assert.deepEqual(server.latest(editedKey).value,edited);
+  await phone.p.evaluate(()=>Cloud.resolve(Cloud.conflicts()[0],false));
+  assert.equal((await phone.state()).spreads[editedID].querent,edited.querent);
+  assert.equal((await phone.p.evaluate(()=>SyncStore.archived())).find(row=>row.key===editedKey).value.notes,notes);
+  const aware=await phone.p.evaluate(async keys=>{
+    const {bases}=await SyncStore.snapshot(await SyncStore.binding());
+    return keys.map(k=>bases.get(k)?.querentAware);
+  },[key,editedKey]);
+  assert.deepEqual(aware,[true,true]);
+
+  // Current clients can change and then deliberately clear the name in both directions.
+  const renamed=await phone.write(key,{...received[spreadID],querent:'小栀（复盘）'});
+  await phone.sync();await pc.sync();
+  const remote=(await pc.state()).spreads[spreadID];
+  assert.equal(remote.querent,renamed.querent);
+  const cleared=await pc.write(key,{...remote,querent:''});
+  assert.ok(!Object.hasOwn(cleared,'querent'));
+  await pc.sync();await phone.sync();
+  assert.deepEqual(server.latest(key).value,reading);
+  assert.ok(!Object.hasOwn((await phone.state()).spreads[spreadID],'querent'));
+  assert.deepEqual(server.logs.get(key).map(r=>r.value.querent),[named.querent,renamed.querent,undefined]);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('v4 → v5 spread names, legacy hydration, conflict protection, rename and explicit clearing passed');
 }
 
 async function sameDay(browser){
@@ -625,7 +692,7 @@ async function waitUntil(condition,label,timeout=10000){
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
   try{
-    await run(browser,server);await upgradeAndInsights(browser);await sameDay(browser);
+    await run(browser,server);await upgradeAndInsights(browser);await spreadQuerent(browser);await sameDay(browser);
     await retryEnrollment(browser);await daySyncLink(browser);
     await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
     await siblingTabs(browser);

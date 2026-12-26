@@ -103,6 +103,10 @@ def checked_layout(value):
 
 def checked_spread(data):
     layout = checked_layout(data.get('layout'))
+    querent = data.get('querent', '')
+    if not isinstance(querent, str) or re.search(r'[\r\n\u2028\u2029\x00]', querent):
+        raise ValueError('问卜人姓名须为单行文字。')
+    querent = checked_text(querent.strip(), 80)
     time = data.get('time')
     if not isinstance(time, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}', time):
         raise ValueError('请选择有效的牌阵时间。')
@@ -124,8 +128,11 @@ def checked_spread(data):
             raise ValueError('请检查牌面和方向，同一张牌只能出现一次。')
         used.add(item['card'])
         cards.append(dict(card=item['card'], reversed=item['reversed']))
-    return dict(question=checked_text(data.get('question'), 500), time=time,
-                notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
+    fields = dict(question=checked_text(data.get('question'), 500), time=time,
+                  notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
+    if querent:
+        fields['querent'] = querent
+    return fields
 
 
 VALIDATORS = dict(entries=checked_entry, spreads=checked_spread, templates=checked_layout,
@@ -269,8 +276,12 @@ class Journal:
             current = json.loads(row[1]) if row and row[1] else None
             if expected != (last if current else 0) or (delete and not current):
                 raise Conflict(current)
-            if current and fields and all(current[k] == v for k, v in fields.items()):
-                return current
+            if current and fields:
+                # Older editors omit the name. Only an explicit blank clears it.
+                if collection == 'spreads' and 'querent' not in data and current.get('querent'):
+                    fields['querent'] = current['querent']
+                if VALIDATORS[collection](current) == fields:
+                    return current
             return self._append_item(db, collection, item_id, last + 1, fields)
 
     @staticmethod

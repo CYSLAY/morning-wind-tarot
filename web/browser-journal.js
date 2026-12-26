@@ -16,7 +16,9 @@ const journalStorage = (() => {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
         let request, abandoned = false;
-        try { request = indexedDB.open(name, 4); } catch { reject(failure()); return; }
+        // v5 closes pre-name tabs before they can rewrite a named spread.
+        // All object stores and existing records stay in place.
+        try { request = indexedDB.open(name, 5); } catch { reject(failure()); return; }
         const fail = error => {
           abandoned = true;
           clearTimeout(timer);
@@ -77,7 +79,9 @@ const journalStorage = (() => {
 
   function spread(body) {
     const snapshot = layout(body.layout);
-    const { time } = body;
+    const { time, querent: rawName = '' } = body;
+    check(typeof rawName === 'string' && !/[\0\r\n\u2028\u2029]/u.test(rawName), '问卜人姓名需为单行文字。');
+    const querent = text(rawName.trim(), 80);
     // Use UTC only to validate calendar components, independent of OS time zone and DST.
     check(typeof time === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) &&
       !time.startsWith('0000') && Number.isFinite(Date.parse(time + ':00Z')) &&
@@ -92,7 +96,7 @@ const journalStorage = (() => {
       used.add(card);
       return { card, reversed };
     });
-    return { question: text(body.question, 500), time, notes: text(body.notes, 10000), layout: snapshot, cards };
+    return { question: text(body.question, 500), time, notes: text(body.notes, 10000), layout: snapshot, cards, ...querent && { querent } };
   }
 
   async function api(path, method = 'GET', body) {
@@ -148,7 +152,12 @@ const journalStorage = (() => {
           reject(Object.assign(new Error('其他标签页已更新了这条记录。'), { status: 409, current }));
           return;
         }
-        if (!daily && current && fields && Object.keys(fields).every(key =>
+        if (collection === 'spreads' && fields && current?.querent && !Object.hasOwn(body, 'querent')) {
+          fields.querent = current.querent;
+        }
+        // Cleared optional fields are absent in the normalized document.
+        if (!daily && current && fields && fields.querent === current.querent &&
+            Object.keys(fields).every(key =>
             JSON.stringify(fields[key]) === JSON.stringify(current[key]))) {
           result = current;
           return;

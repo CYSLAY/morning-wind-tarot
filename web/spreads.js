@@ -16,7 +16,8 @@ const Spreads = (() => {
   const copy=v=>JSON.parse(JSON.stringify(v));
   const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   const now=()=>{const t=new Date();return `${iso(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`};
-  const fresh=(layout=presets[0])=>({id:uid(),rev:0,question:'',time:now(),notes:'',layout:copy(layout),cards:layout.positions.map(()=>null)});
+  const fresh=(layout=presets[0])=>({id:uid(),rev:0,question:'',querent:'',time:now(),notes:'',layout:copy(layout),cards:layout.positions.map(()=>null)});
+  const querent=e=>(e.querent||'').trim();
   const filled=e=>e.cards.filter(Boolean).length;
   const pending=()=>!!(changed||writing);
   const count=()=>Object.keys(records).length;
@@ -74,10 +75,12 @@ const Spreads = (() => {
   }
   async function persist(){
     const sent=copy(work),seq=editSeq;
+    // Always send an explicit empty string when clearing a previously saved name.
+    sent.querent=querent(work);
     try{
       const saved=await api('spreads/'+sent.id,'PUT',sent).catch(e=>{
         // A previous request may have committed before losing its response.
-        if(e.status===409&&e.current&&['time','question','notes','cards','layout'].every(field=>
+        if(e.status===409&&e.current&&querent(e.current)===sent.querent&&['time','question','notes','cards','layout'].every(field=>
           JSON.stringify(e.current[field])===JSON.stringify(sent[field])))return e.current;
         throw e;
       });
@@ -164,7 +167,8 @@ const Spreads = (() => {
       <section class="paper sp-sheet">
         <div class="sp-top">
           <header><h1>牌阵记录</h1>${btn('sp-history','CaretLeft','返回列表')}${btn('sp-new','Plus','新建')}</header>
-          <label class="sp-time">${icon('CalendarBlank',18)}<span>时间</span><input id="sp-time" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value="${esc(work.time)}"></label>
+          <label class="sp-meta sp-time">${icon('CalendarBlank',18)}<span>时间</span><input id="sp-time" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value="${esc(work.time)}"></label>
+          <label class="sp-meta sp-querent" for="sp-querent">${icon('Tag',18)}<span>问卜人</span><input id="sp-querent" name="querent" type="text" placeholder="输入姓名（选填）" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(querent(work))}"></label>
           <label class="sp-caption" for="sp-question">${icon('MoonStars',18)}我的问题</label>
           <textarea id="sp-question" placeholder="这次想问什么？" rows="2" maxlength="500">${esc(work.question)}</textarea>
         </div>
@@ -225,12 +229,13 @@ const Spreads = (() => {
     return `<span class="sp-fan" aria-hidden="true">${images.join('')}</span>`;
   }
   function historyRow(e){
-    const n=filled(e),total=e.cards.length;
+    const n=filled(e),total=e.cards.length,name=querent(e);
     const date=Number.isFinite(+dateOf(e.time.slice(0,10)))?format(e.time.slice(0,10))+' '+e.time.slice(11):'时间待填写';
     return `<button class="sp-entry" data-do="sp-open" data-id="${esc(e.id)}">
       ${fan(e.cards)}
       <span class="sp-entry-text">
-        <time>${esc(date)}</time>
+        <span class="sp-entry-info"><time>${esc(date)}</time>
+          ${name?`<span class="sp-who" title="问卜人 · ${esc(name)}">${icon('Tag',14)}<bdi>${esc(name)}</bdi></span>`:''}</span>
         <strong>${esc(e.question.trim()||'未填写问题')}</strong>
         <span class="sp-summary"><span>${esc(e.layout.name)}</span><span>${n}/${total} 张</span>
           ${drafts[e.id]?'<em>待保存</em>':n<total?'<em>未抽完</em>':''}</span>
@@ -238,7 +243,7 @@ const Spreads = (() => {
   }
   function matches(e,q,term){
     const [y,m,d]=e.time.slice(0,10).split('-');
-    const fields=[e.question,e.notes,e.layout.name,e.time.replace('T',' '),y+'/'+m+'/'+d,y+m+d,
+    const fields=[querent(e),e.question,e.notes,e.layout.name,e.time.replace('T',' '),y+'/'+m+'/'+d,y+m+d,
       y+'年'+Number(m)+'月'+Number(d)+'日',y+'年'+m+'月'+d+'日'];
     if(fields.some(text=>text.toLowerCase().includes(q)))return true;
     return term&&e.cards.some(item=>{
@@ -266,7 +271,7 @@ const Spreads = (() => {
         ${rows.length?'<span id="sp-count" role="status"></span>':''}
         ${btn('sp-new','Plus','新建牌阵','primary')}</header>
       ${rows.length?`<div class="sp-filters">
-        ${search(query,'问题、日期、牌名、牌阵或解读','sp-search')}
+        ${search(query,'搜姓名、问题或牌名','sp-search')}
         ${btn('sp-unfinished','','未抽完','secondary','','aria-pressed="false"')}
       </div><div id="sp-results"></div>`:`<div class="sp-empty">
         ${fan([null,null,null])}
@@ -297,7 +302,7 @@ const Spreads = (() => {
     if(JSON.stringify(work.layout)===JSON.stringify(layout))return close();
     if(filled(work)){
       design=layout;
-      pop('切换到「'+esc(t.name)+'」？',`<p>当前牌阵保留在历史里。新记录会沿用这次的问题，重新抽牌。</p>
+      pop('切换到「'+esc(t.name)+'」？',`<p>当前牌阵保留在历史里。新记录会沿用这次的${querent(work)?'问卜人和':''}问题，重新抽牌。</p>
         <div class="actions">${btn('close','','取消','secondary')}${btn('sp-switch','','新记录','primary')}</div>`);
     }else{
       work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();
@@ -387,8 +392,8 @@ const Spreads = (() => {
       case 'sp-layout':if(await flush())layouts();break;
       case 'sp-use':use(templates[id]||presets[+id]);break;
       case 'sp-switch':{
-        const draft=fresh(design);draft.question=work.question;
-        load(draft);if(draft.question)mark();break;
+        const draft=fresh(design);draft.question=work.question;draft.querent=querent(work);
+        load(draft);if(draft.question||draft.querent)mark();break;
       }
       case 'sp-create':builder();break;
       case 'sp-edit':builder(templates[id]);break;
@@ -432,14 +437,15 @@ const Spreads = (() => {
     if(t.id==='sp-search'){query=t.value;showRows()}
     else if(t.id==='sp-template-name')design.name=t.value;
     else if(t.dataset.slot!==undefined)design.positions[+t.dataset.slot].label=t.value;
-    else if(['sp-question','sp-time','sp-notes'].includes(t.id)){
+    else if(['sp-querent','sp-question','sp-time','sp-notes'].includes(t.id)){
+      if(t.id==='sp-querent'&&!changed&&querent(work)===t.value.trim())return;
       work[t.id.slice(3)]=t.value;
       mark(!event.isComposing);
     }
   }
   document.addEventListener('input',reading);
   document.addEventListener('compositionend',e=>{
-    if(e.target.matches('#sp-question,#sp-notes')){composing=false;reading(e)}
+    if(e.target.matches('#sp-querent,#sp-question,#sp-notes')){composing=false;reading(e)}
   });
   const positionTitle=()=>esc(work.layout.positions[selected].label);
   return {act,cardActions,count,exportData,flush,pending,positionTitle,render,update,previewCards,inspectSlot};

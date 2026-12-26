@@ -12,8 +12,10 @@ const added={...original,date:'2024-03-02',morning:'清晨',verdict:'unclear',pi
   rev:99,updatedAt:'invalid',cardName:'不应写入',owner:'ignored'};
 const layout={id,name:'<img src=x onerror=alert()>',positions:[{label:'过去',x:0,y:0}]};
 const spread={id,question:'测试',time:date+'T12:00',notes:'',layout,cards:[{card:'P14',reversed:true}]};
+const querent='小<b>星</b>𠮷',legacyId='e'.repeat(32);
 const insight={id:'M08-0',summary:'个人牌意',keywords:'耐心'};
-const full={...data,schemaVersion:2,spreads:[spread],templates:[layout],insights:[insight],
+const full={...data,schemaVersion:2,spreads:[{...spread,querent:'　'+querent+' '},{...spread,id:legacyId}],
+  templates:[layout],insights:[insight],
   entries:[original,added,{...original,date:'2024-03-03'},{...original,date:'2024-03-04'}]};
 
 async function run(browser){
@@ -67,6 +69,8 @@ async function run(browser){
   assert.deepEqual(await p.locator('.backup tbody tr:first-child td').allTextContents(),['1','1','1','1']);
   assert.equal(await p.locator('.backup img').count(),0);
   assert.ok((await p.locator('.backup').textContent()).includes(layout.name));
+  assert.equal(await p.locator('.backup li b').count(),0);
+  assert.ok((await p.locator('.backup').textContent()).includes(' · '+querent));
   assert.deepEqual(await state(),before);
   await click('backup-cancel');
   assert.deepEqual(await state(),before);
@@ -85,6 +89,8 @@ async function run(browser){
   assert.deepEqual(after.entries['2024-03-03'],before.entries['2024-03-03']);
   assert.equal(after.templates[id].name,layout.name);
   assert.equal(after.spreads[id].cards[0].card,'P14');
+  assert.equal(after.spreads[id].querent,querent);
+  assert.ok(!Object.hasOwn(after.spreads[legacyId],'querent'));
   assert.equal(after.insights[insight.id].keywords,insight.keywords);
   await click('settings');
   const prior=await download('backup-previous');
@@ -94,6 +100,10 @@ async function run(browser){
   const exported=await download('export');
   assert.equal(exported.schemaVersion,2);
   assert.deepEqual(exported.insights,Object.values(after.insights));
+  assert.equal(exported.spreads.find(r=>r.id===id).querent,querent);
+  await preview({...data,spreads:[spread]});
+  assert.deepEqual(await p.locator('.backup tbody tr:nth-child(2) td').allTextContents(),['0','0','1','0']);
+  await click('backup-cancel');
   for(const value of [full,exported,prior,{...data,entries:[original]}]){
     await preview(value);
     assert.equal(await locator('backup-confirm').count(),0);
@@ -104,6 +114,7 @@ async function run(browser){
   for(const invalid of ['{',{}, {...data,schemaVersion:3},{...data,entries:[original,original]},
     {...data,entries:[{...original,date:'2024-02-30'}]},{...data,entries:[{...added,deleted:true}]},
     {...full,entries:[{...added,pinned:'yes'}]},{...full,insights:[{...insight,id:'M22-1'}]},
+    ...[null,'甲\n乙','甲\0乙','𠮷'.repeat(81)].map(querent=>({...full,spreads:[{...spread,querent}]})),
     {...full,spreads:[{...spread,cards:[]}]},{...full,templates:[{...layout,id:'__proto__'}]}]){
     await load(invalid);
     await p.locator('#dialog-message').waitFor();

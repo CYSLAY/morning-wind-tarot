@@ -11,7 +11,11 @@
 .sp-entry{display:flex;gap:clamp(16px,3vw,34px);width:100%;padding:23px 0;line-height:1.55;text-align:left;scroll-margin-bottom:84px}
 .sp-entry+.sp-entry{border-top:1px solid var(--rule)}
 .sp-entry-text{flex:1;min-width:0}
-.sp-entry time,.sp-summary{font-size:14px;font-variant-numeric:tabular-nums;color:var(--sub)}
+.sp-entry-info,.sp-summary{font-size:14px;font-variant-numeric:tabular-nums;color:var(--sub)}
+.sp-entry-info{display:flex;align-items:center;gap:3px 14px;flex-wrap:wrap}
+.sp-who{display:inline-flex;align-items:center;max-width:100%;gap:5px;color:var(--gold)}
+.sp-who bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-entry .sp-who .glyph{color:inherit}
 .sp-entry strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:700 21px/1.5 var(--serif);letter-spacing:.025em;margin:5px 0 7px}
 .sp-entry .glyph{color:var(--sub)}
 .sp-summary{display:flex;align-items:baseline;gap:11px;white-space:nowrap}
@@ -41,8 +45,7 @@
  .sp-filters button{padding-inline:11px;font-size:13px}
  #sp-search::placeholder{font-size:13px}
  .sp-entry{gap:13px;padding:17px 0}
- .sp-entry time,.sp-summary{font-size:12px}
- .sp-summary{column-gap:8px}
+ .sp-entry-info,.sp-summary{font-size:12px;column-gap:8px}
  .sp-summary span+span:before{margin-right:8px}
  .sp-entry strong{font-size:17px;margin:4px 0 6px}
  .sp-entry .glyph{width:15px}
@@ -59,17 +62,20 @@
 .sp-workspace{width:min(93vw,1250px);display:grid;grid-template-columns:1.34fr 1fr;align-items:center;gap:clamp(22px,4vw,62px)}
 .sp-sheet,.sp-table{min-width:0}
 .sp-sheet{--line:36px;padding:30px clamp(23px,3vw,46px)}
-.sp-top header,.sp-bottom footer,.sp-time,.sp-caption,.sp-heading,.sp-hint,.sp-option,.sp-adjust{display:flex;align-items:center}
+.sp-top header,.sp-bottom footer,.sp-caption,.sp-heading,.sp-hint,.sp-option,.sp-adjust{display:flex;align-items:center}
 .sp-top header{gap:16px;border-bottom:1px solid var(--rule);padding-bottom:17px}
 .sp-top h1{font-size:29px;letter-spacing:.07em;margin-right:auto}
 .sp-top header button{min-height:40px;font-size:14px;color:var(--accent);gap:6px;white-space:nowrap}
-.sp-time{gap:8px;margin:14px 0 19px;color:var(--sub);font-size:14px;flex-wrap:wrap}
-.sp-time input,.sp-input{min-width:0;max-width:100%;border:1px solid var(--rule);background:color-mix(in srgb,var(--sheet) 58%,transparent);padding:8px 12px;border-radius:9px;color:var(--ink);font-size:16px}
-.sp-time input{margin-left:auto;max-width:calc(100% - 66px);min-height:42px;appearance:none}
+.sp-meta{display:grid;grid-template-columns:18px 3em minmax(0,1fr);align-items:center;gap:8px;color:var(--sub);font-size:14px}
+.sp-time{margin:14px 0 10px}
+.sp-querent{margin-bottom:19px}
+.sp-meta input,.sp-input{min-width:0;max-width:100%;border:1px solid var(--rule);background:color-mix(in srgb,var(--sheet) 58%,transparent);padding:8px 12px;border-radius:9px;color:var(--ink);font-size:16px}
+.sp-meta input{min-height:42px;appearance:none}
+.sp-meta input:focus-visible{box-shadow:0 0 0 2px var(--gold)}
 .sp-time input::-webkit-date-and-time-value{text-align:left}
 .sp-time input::-webkit-calendar-picker-indicator{cursor:pointer}
 .sp-caption{gap:8px;letter-spacing:.06em;font-weight:500;margin-bottom:8px;color:var(--ink)}
-.sp-caption .glyph,.sp-time .glyph{color:var(--gold)}
+.sp-caption .glyph,.sp-meta .glyph{color:var(--gold)}
 .sp-bottom{margin-top:26px}
 .sp-bottom footer{border-top:1px solid var(--rule);margin-top:28px;padding-top:21px;gap:10px}
 #sp-status{margin-right:auto;font-size:13px;color:var(--sub)}
@@ -188,8 +194,9 @@
  .sp-top header{gap:14px;padding-bottom:6px}
  .sp-top header button{font-size:13px;gap:4px}
  .sp-top h1{font-size:23px}
- .sp-time{margin:7px 0}
- .sp-time input{border:0;padding:4px 0;font-size:16px;min-height:36px}
+ .sp-meta{margin:5px 0}
+ .sp-meta input{border:0;padding:4px 0;background:none;min-height:40px}
+ .sp-querent{margin-bottom:10px}
  .sp-caption{font-size:15px;margin-bottom:4px}
  .sp-bottom{margin:0;border-radius:18px 18px 0 0}
  .sp-bottom footer{padding-top:14px;margin-top:15px}
@@ -229,7 +236,7 @@
 @media(max-width:375px){
  .sp-top header{gap:9px}
  .sp-top h1{font-size:21px}
- .sp-time{gap:6px}
+ .sp-meta{gap:6px}
  .sp-hint{gap:4px}
  .sp-modes button{padding:0 12px}
  .sp-controls{gap:10px}
