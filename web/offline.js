@@ -2,20 +2,20 @@
 // third-party URLs, callback parameters, or the user's journal in Cache Storage.
 'use strict';
 const base=self.registration.scope;
-const name='morning-wind:'+base+':public-v39';
+const name='morning-wind:'+base+':public-v40';
 const href=file=>new URL(file,base).href;
 const core=['','nebula.webp','twin-orbit-stars.webp','paper.svg','moon.svg','sunrise.svg','orbit.svg',
   'mw-auth.js?v=2.121.0'];
 const ids=['M','C','W','S','P'].flatMap(suit=>Array.from({length:suit==='M'?22:14},
   (_,i)=>suit+String(i+(suit==='M'?0:1)).padStart(2,'0')));
-const thumb=id=>'cards/thumb/'+id+'.webp?v=3.5';
+const cardUrl=(id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${id==='M14'?'3.5.1':'3.5'}`;
 async function install(){
   const cache=await caches.open(name);
   const page=await fetch(base,{cache:'reload',credentials:'omit'});
   if(!page.ok)throw new Error('Page unavailable');
   const html=await page.clone().text();
   const scripts=[...html.matchAll(/(?:src|href)="([a-z0-9.-]+\.(?:js|css)(?:\?v=[a-z0-9.-]+)?)"/gi)].map(m=>m[1]);
-  const files=[...core.slice(1),...scripts,...ids.map(thumb)];
+  const files=[...core.slice(1),...scripts,...ids.map(id=>cardUrl(id))];
   const jobs=async()=>{
     while(files.length)await cache.add(new Request(href(files.pop()),{credentials:'omit'}));
   };
@@ -45,15 +45,20 @@ self.addEventListener('fetch',e=>{
   if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('authorization'))return;
   const rel=req.url.slice(base.length).split('#')[0];
   const page=/^(?:index\.html)?(?:\?v=\d+)?$/.test(rel);
-  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=3\.5$/.exec(rel);
+  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=3\.5(?:\.1)?$/.exec(rel);
   if(!page&&!image&&!core.includes(rel)&&!/^[a-z0-9.-]+\.(?:js|css)(?:\?v=[a-z0-9.-]+)?$/i.test(rel))return;
   if(image){
+    const [,small,id]=image;
+    const path=cardUrl(id,!small);
+    // Tabs opened before this worker took control still request M14 at v3.5.
+    if(!ids.includes(id)||(rel!==path&&!rel.endsWith('?v=3.5')))return;
+    const target=rel===path?req:href(path);
     e.respondWith((async()=>{
-      const hit=image[1]&&await Promise.race([cached(req),delay(500)]);
+      const hit=small&&await Promise.race([cached(target),delay(500)]);
       if(hit)return hit;
-      const res=await fetch(req).catch(()=>null);
+      const res=await fetch(target).catch(()=>null);
       if(res?.ok)return res;
-      return await cached(href(thumb(image[2])))||res||Response.error();
+      return await cached(href(cardUrl(id)))||res||Response.error();
     })());
     return;
   }

@@ -16,7 +16,7 @@ const weekFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 const format = s=>dayFormat.format(dateOf(s));
 const weekname = s=>weekFormat.format(dateOf(s));
 const pos = rev=>rev?'逆位':'正位';
-const cardUrl = (id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=3.5`;
+const cardUrl = (id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${id==='M14'?'3.5.1':'3.5'}`;
 const art = (id, rev=false, full=false, eager=full) => `<img src="${cardUrl(id,full)}" class="art${rev?' reverse':''}" width="916" height="1717" ${eager?'fetchpriority="high"':'loading="lazy"'} alt="${card[id].title} ${pos(rev)}" draggable="false">`;
 const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
 const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
