@@ -29,21 +29,18 @@ const server=http.createServer((req,res)=>{
     const url='http://127.0.0.1:'+server.address().port+'/';
     const cachePrefix='morning-wind:'+url+':public-v';
     const revised={M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
-    const updated=['C08','C14','S02','S04','S07','S11','S12','W05'];
-    for(const id of updated)revised[id]='3.5.4';
-    const current=Object.entries(revised).flatMap(([id,version])=>[
-      '/cards/thumb/'+id+'.webp?v='+version,'/cards/'+id+'.webp?v='+version
-    ]);
-    const legacy=current.map(path=>path.replace(/\?v=.*/,'?v=3.5'));
-    // Simulate all eight stale thumbnails from the previous cache.
+    for(const id of ['C08','C14','S02','S04','S07','S11','S12','W05'])revised[id]='3.5.4';
+    const updated={W10:'3.5.2',M16:'3.5',W05:'3.5.4',C03:'3.5.3',C11:'3.5',S01:'3.5'};
+    for(const id of Object.keys(updated))revised[id]='3.5.5';
+    // Simulate the stale thumbnails at their actual v43 URLs.
     await p.goto(url+'moon.svg');
-    await p.evaluate(async ([name,ids])=>{
+    await p.evaluate(async ([name,versions])=>{
       const cache=await caches.open(name);
-      for(const id of ids)await cache.put('/cards/thumb/'+id+'.webp?v=3.5',new Response('obsolete'));
-    },[cachePrefix+'42',updated]);
+      for(const [id,v] of Object.entries(versions))await cache.put('/cards/thumb/'+id+'.webp?v='+v,new Response('obsolete'));
+    },[cachePrefix+'43',updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'43']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'44']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -57,20 +54,35 @@ const server=http.createServer((req,res)=>{
       assert.equal(full,'cards/'+file);
       assert.ok(cached.includes(url+small));
     }
+    const requests=[],online=[],offline=[];
+    for(const [id,latest] of Object.entries(revised)){
+      for(const version of new Set(['3.5',updated[id]||'3.5',latest])){
+        for(const folder of ['/cards/','/cards/thumb/']){
+          requests.push(folder+id+'.webp?v='+version);
+          online.push(folder+id+'.webp?v='+latest);
+          offline.push('/cards/thumb/'+id+'.webp?v='+latest);
+        }
+      }
+    }
     const served=()=>p.evaluate(paths=>Promise.all(paths.map(async path=>{
       const response=await fetch(path);
       const bitmap=await createImageBitmap(await response.blob());
       bitmap.close();
       return response.headers.get('x-served-path');
-    })),[...current,...legacy]);
-    assert.deepEqual(await served(),[...current,...current]);
+    })),requests);
+    assert.deepEqual(await served(),online);
+    // Other cards' revisions, future versions and extra query fields must bypass the worker.
+    for(const path of ['cards/W10.webp?v=3.5.3','cards/thumb/M16.webp?v=3.5.6','cards/W05.webp?v=3.5.4&extra=1']){
+      const response=p.waitForResponse(url+path);
+      await p.evaluate(path=>fetch(path,{cache:'no-store'}).then(r=>r.ok),path);
+      assert.equal((await response).fromServiceWorker(),false,path);
+    }
     slow=true;
     await p.goto(url+'?v=37#spreads',{timeout:7000});
     await p.waitForSelector('#sp-list');
     slow=false;
     await c.setOffline(true);await p.reload();await p.waitForSelector('#sp-list');
-    const thumbnails=current.map(path=>path.replace(/^\/cards\/(?!thumb\/)/,'/cards/thumb/'));
-    assert.deepEqual(await served(),[...thumbnails,...thumbnails]);
+    assert.deepEqual(await served(),offline);
     await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-slot');
     await p.waitForFunction(()=>!Spreads.pending()&&document.querySelector('.sp-slot.is-up img')?.naturalWidth);
     await p.reload();await p.getByText('离线测试',{exact:true}).waitFor();
@@ -88,6 +100,6 @@ const server=http.createServer((req,res)=>{
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v43 cache upgrade, 11 legacy/current card pairs, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v44 cache upgrade, legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

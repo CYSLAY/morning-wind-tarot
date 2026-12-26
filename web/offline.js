@@ -2,7 +2,7 @@
 // third-party URLs, callback parameters, or the user's journal in Cache Storage.
 'use strict';
 const base=self.registration.scope;
-const name='morning-wind:'+base+':public-v43';
+const name='morning-wind:'+base+':public-v44';
 const href=file=>new URL(file,base).href;
 const core=['','nebula.webp','twin-orbit-stars.webp','paper.svg','moon.svg','sunrise.svg','orbit.svg',
   'mw-auth.js?v=2.121.0'];
@@ -10,6 +10,8 @@ const ids=['M','C','W','S','P'].flatMap(suit=>Array.from({length:suit==='M'?22:1
   (_,i)=>suit+String(i+(suit==='M'?0:1)).padStart(2,'0')));
 const cardVersions={M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
 for(const id of ['C08','C14','S02','S04','S07','S11','S12','W05'])cardVersions[id]='3.5.4';
+const previousVersions={...cardVersions};
+for(const id of ['W10','M16','W05','C03','C11','S01'])cardVersions[id]='3.5.5';
 const cardUrl=(id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${cardVersions[id]||'3.5'}`;
 async function install(){
   const cache=await caches.open(name);
@@ -47,13 +49,13 @@ self.addEventListener('fetch',e=>{
   if(req.method!=='GET'||!req.url.startsWith(base)||req.headers.has('authorization'))return;
   const rel=req.url.slice(base.length).split('#')[0];
   const page=/^(?:index\.html)?(?:\?v=\d+)?$/.test(rel);
-  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=3\.5(?:\.\d+)?$/.exec(rel);
+  const image=/^cards\/(thumb\/)?([MCWSP][0-9]{2})\.webp\?v=(3\.5(?:\.\d+)?)$/.exec(rel);
   if(!page&&!image&&!core.includes(rel)&&!/^[a-z0-9.-]+\.(?:js|css)(?:\?v=[a-z0-9.-]+)?$/i.test(rel))return;
   if(image){
-    const [,small,id]=image;
+    const [,small,id,version]=image;
+    // Only redirect versions actually released for this card.
+    if(!ids.includes(id)||!['3.5',previousVersions[id],cardVersions[id]].includes(version))return;
     const path=cardUrl(id,!small);
-    // Old tabs may still request the original v3.5 artwork for revised cards.
-    if(!ids.includes(id)||(rel!==path&&!rel.endsWith('?v=3.5')))return;
     const target=rel===path?req:href(path);
     e.respondWith((async()=>{
       const hit=small&&await Promise.race([cached(target),delay(500)]);
