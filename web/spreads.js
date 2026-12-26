@@ -19,28 +19,39 @@ const Spreads = (() => {
   const filled=e=>e.cards.filter(Boolean).length;
   const pending=()=>!!(changed||writing);
   const count=()=>Object.keys(records).length;
-  const historyRows=()=>Object.values(records).sort((a,b)=>b.time.localeCompare(a.time)||b.updatedAt.localeCompare(a.updatedAt));
+  const historyRows=()=>Object.values({...records,...drafts}).sort((a,b)=>
+    b.time.localeCompare(a.time)||(b.updatedAt||'').localeCompare(a.updatedAt||''));
   const exportData=data=>({spreads:Object.values(data.spreads||{}),templates:Object.values(data.templates||{})});
   const key=()=>(browserJournal?.name||location.origin)+':spread-session';
+  // A reload always opens the list. Unfinished local edits are still available by ID.
+  let drafts={},sessionKey='';
+  function readDrafts(){
+    if(sessionKey===key())return;
+    sessionKey=key();
+    let prev;
+    try{prev=JSON.parse(sessionStorage.getItem(sessionKey))}catch{}
+    manual=!!prev?.manual;
+    drafts=prev?.drafts||{};
+    if(prev?.draft)drafts[prev.draft.id]=prev.draft;
+  }
   function remember(){
-    try{sessionStorage.setItem(key(),JSON.stringify({id:work.id,manual,draft:changed?work:null,layout:work.layout}))}catch{}
+    if(changed)drafts[work.id]=work;else delete drafts[work.id];
+    try{sessionStorage.setItem(sessionKey,JSON.stringify({manual,drafts}))}catch{}
   }
   function update(data){
+    const before=records;
     records=data.spreads||{};templates=data.templates||{};
+    if(view==='spreads'&&$('#sp-list')){
+      if(sessionKey!==key()||Object.keys(before).length!==count()||
+          Object.keys(records).some(id=>before[id]?.rev!==records[id].rev))render();
+      return;
+    }
     if(!work||pending())return;
     const remote=records[work.id];
     if((remote?.rev||0)!==work.rev){
-      work=remote?copy(remote):fresh();remember();
-      if(view==='spreads'){render();memo(remote?'已载入另一端的修改':'这条牌阵记录已被移除')}
+      work=remote?copy(remote):null;
+      if(view==='spreads'){if(work)editor();else render();memo(remote?'已载入另一端的修改':'这条牌阵记录已被移除')}
     }
-  }
-  function resume(){
-    let prev;
-    try{prev=JSON.parse(sessionStorage.getItem(key()))}catch{}
-    manual=!!prev?.manual;
-    if(prev?.draft){
-      work=prev.draft;changed=true;issue='已恢复草稿，请核对后保存';
-    }else work=records[prev?.id]?copy(records[prev.id]):fresh(prev?.layout);
   }
   function statusLine(){
     const line=$('#sp-status');if(!line)return;
@@ -89,8 +100,10 @@ const Spreads = (() => {
     }
     return (await writing)&&(changed?flush():true);
   }
-  function load(record){
-    close();work=record;issue='';changed=false;editSeq++;remember();render();window.scrollTo(0,0);
+  function load(record,draft=false){
+    if($('#sp-list')&&!history.state?.spreadEditor)history.pushState({spreadEditor:true},'');
+    close();work=record;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
+    editSeq++;remember();editor();window.scrollTo(0,0);
   }
   function dimensions(layout){
     const xs=layout.positions.map(p=>p.x),ys=layout.positions.map(p=>p.y);
@@ -128,13 +141,12 @@ const Spreads = (() => {
       <p class="sp-hint" role="status">${icon('StarFour',13)}${n===total?'已完成，点牌面查看牌意或调整正逆位':manual?'点一个牌位，选入你抽到的实体牌':'轻触任意卡背，每次翻开一张，不重复'}</p>`;
     statusLine();
   }
-  function render(){
-    if(!work)resume();
+  function editor(){
     app.innerHTML=`<div class="sp-workspace">
       <div class="sp-table" id="sp-table"></div>
       <section class="paper sp-sheet">
         <div class="sp-top">
-          <header><h1>牌阵记录</h1>${btn('sp-history','ClockCounterClockwise','历史')}${btn('sp-new','Plus','新建')}</header>
+          <header><h1>牌阵记录</h1>${btn('sp-history','CaretLeft','返回列表')}${btn('sp-new','Plus','新建')}</header>
           <label class="sp-time">${icon('CalendarBlank',18)}<span>时间</span><input id="sp-time" type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value="${esc(work.time)}"></label>
           <label class="sp-caption" for="sp-question">${icon('MoonStars',18)}我的问题</label>
           <textarea id="sp-question" placeholder="这次想问什么？" rows="2" maxlength="500">${esc(work.question)}</textarea>
@@ -181,11 +193,44 @@ const Spreads = (() => {
   function cardActions(){
     return `<div class="sp-adjust">${btn('sp-replace','Cards','更换牌面','secondary')}${btn('sp-clear','X','移除','danger')}</div>`;
   }
-  function showHistory(){
-    const lines=historyRows().map(e=>`<button class="sp-row" data-do="sp-open" data-id="${e.id}">
-        ${diagram(e.layout)}<span><strong>${esc(e.question.trim()||e.layout.name)}</strong>
-        <small>${esc(e.time.replace('T',' '))} · ${esc(e.layout.name)} · ${filled(e)}/${e.cards.length}</small></span>${icon('CaretRight',17)}</button>`).join('');
-    pop('历史牌阵',lines||'<p>还没有记录。选好牌阵，写下问题或翻一张牌就会自动保存。</p>','sp-dialog');
+  function fan(cards){
+    const items=cards.filter(Boolean);
+    const images=Array.from({length:Math.min(3,cards.length)},(_,i)=>items[i]
+      ?art(items[i].card,items[i].reversed)
+      :'<img class="art" src="twin-orbit-stars.webp" alt="" loading="lazy">');
+    if(items.length===1&&images.length===3)[images[0],images[1]]=[images[1],images[0]];
+    return `<span class="sp-fan" aria-hidden="true">${images.join('')}</span>`;
+  }
+  function historyRow(e){
+    const n=filled(e),total=e.cards.length;
+    const date=Number.isFinite(+dateOf(e.time.slice(0,10)))?format(e.time.slice(0,10))+' '+e.time.slice(11):'时间待填写';
+    return `<button class="sp-entry" data-do="sp-open" data-id="${esc(e.id)}">
+      ${fan(e.cards)}
+      <span class="sp-entry-text">
+        <time>${esc(date)}</time>
+        <strong>${esc(e.question.trim()||'未填写问题')}</strong>
+        <span class="sp-summary"><span>${esc(e.layout.name)}</span><span>${n}/${total} 张</span>
+          ${drafts[e.id]?'<em>待保存</em>':n<total?'<em>未抽完</em>':''}</span>
+      </span>${icon('CaretRight',18)}</button>`;
+  }
+  function render(){
+    readDrafts();
+    work=null;
+    const rows=historyRows();
+    app.innerHTML=`<section id="sp-list" class="paper index" aria-labelledby="sp-list-title">
+      <header class="section-top"><h1 id="sp-list-title">牌阵记录</h1>
+        ${rows.length?`<span>共 ${rows.length} 次</span>`:''}
+        ${btn('sp-new','Plus','新建牌阵','primary')}</header>
+      ${rows.length?rows.map(historyRow).join(''):`<div class="sp-empty">
+        ${fan([null,null,null])}
+        <h2>还没有牌阵记录</h2><p>新建牌阵，写下问题，选好牌阵后逐张抽牌。</p>
+      </div>`}
+    </section>`;
+  }
+  function backToList(){
+    close();
+    if(history.state?.spreadEditor)history.back();
+    else{render();window.scrollTo(0,0)}
   }
   function layouts(){
     const option=(t,idx)=>{
@@ -271,7 +316,7 @@ const Spreads = (() => {
         work.cards[selected]=null;
         close();mark(false);table();await flush();break;
       case 'sp-replace':pick(selected);break;
-      case 'sp-new':if(await flush())load(fresh(work.layout));break;
+      case 'sp-new':if(await flush())load(fresh(work?.layout));break;
       case 'sp-layout':if(await flush())layouts();break;
       case 'sp-use':use(templates[id]||presets[+id]);break;
       case 'sp-switch':{
@@ -286,8 +331,8 @@ const Spreads = (() => {
         pop('删除这份模板？',`<p>已保存的牌阵记录不会改变。</p><div class="actions">${btn('sp-layout','','取消','secondary')}${btn('sp-do-drop','Trash','删除模板','danger')}</div>`);break;
       case 'sp-do-drop':await saveLayout(b,true);break;
       case 'sp-save':if(await flush())memo('已保存牌阵记录');break;
-      case 'sp-history':if(await flush())showHistory();break;
-      case 'sp-open':load(copy(records[id]));break;
+      case 'sp-history':if(await flush())backToList();break;
+      case 'sp-open':if(drafts[id]||records[id])load(copy(drafts[id]||records[id]),!!drafts[id]);break;
       case 'sp-delete':
         if(await flush())pop('删除这次牌阵？',`<p>${esc(work.time.replace('T',' '))} · ${esc(work.layout.name)}</p><p>本次问题、牌面和解读会一起删除。</p><div class="actions">${btn('close','','取消','secondary')}${btn('sp-remove','Trash','确认删除','danger')}</div>`);break;
       case 'sp-remove':{
@@ -297,16 +342,19 @@ const Spreads = (() => {
           editSeq++;
           writing=api('spreads/'+id,'DELETE',{rev}).then(()=>{
             delete records[id];
-            if(work.id===id&&!changed)load(fresh());
-            else if(work.id===id){work.id=uid();work.rev=0;remember()}
+            if(work.id===id&&!changed)backToList();
+            else if(work.id===id){delete drafts[id];work.id=uid();work.rev=0;remember()}
             memo('牌阵记录已删除');return true;
           }).finally(()=>{writing=null;statusLine()});
           await writing;
         }catch(e){close();await refresh();throw e}
         break;
       }
-      case 'sp-remote':load(other?copy(other):fresh());break;
-      case 'sp-duplicate':close();work.id=uid();work.rev=0;mark(false);await flush();break;
+      case 'sp-remote':
+        changed=false;remember();
+        if(other)load(copy(other));else backToList();
+        break;
+      case 'sp-duplicate':close();delete drafts[work.id];work.id=uid();work.rev=0;mark(false);await flush();break;
     }
   }
   function reading(event){

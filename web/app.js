@@ -135,6 +135,7 @@ function pop(title,body,cls='',focus){
 function bar(){
   $('#nav').innerHTML=[['day','NotePencil','每日记录'],['spreads','CardsThree','牌阵记录'],['history','CalendarDots','日历回顾'],['library','Cards','牌意图鉴']].map(([id,name,label])=>btn(id,name,label,'','',view===id?'aria-current="page"':'')).join('');
   $('#tools').innerHTML=(local?btn('phone','DeviceMobile','<span>连接手机</span>','pair','连接手机'):'')+btn('settings','GearSix','','round','设置');
+  if(browserJournal)CloudUI.update();
   document.title='晨风塔罗 · '+({day:'每日记录',spreads:'牌阵记录',history:'日历回顾',library:'牌意图鉴'})[view];
 }
 function datebar(){
@@ -480,10 +481,11 @@ function theme(pref){
 }
 function settings(){
   const dark=document.documentElement.classList.contains('dark');
-  const storage=browserJournal?'日记仅保存在当前浏览器，不会同步到其他设备。清除网站数据前请先导出。':
+  const storage=browserJournal?'清除浏览器数据前请先导出备份。':
     '日记保存在'+(local?'这台':'已连接的')+'电脑上。填完后会自动保存，也可以点「保存记录」。';
   pop('日记设置',`<h3>纸张配色</h3><div class="switch">
     ${btn('light','Sun','晨光','','',`aria-pressed="${!dark}"`)}${btn('dark','Moon','星夜','','',`aria-pressed="${dark}"`)}</div>
+    ${browserJournal?'<section id="cloud-panel" aria-live="polite">'+CloudUI.panel()+'</section>':''}
     <h3>我的记录</h3><p>每日记录 ${savedDays().length} 天，牌阵 ${Spreads.count()} 次。${storage}</p>
     <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
     <p class="muted">导出文件包含每日记录、牌阵和自建模板，请妥善保管。</p>`,'settings');
@@ -530,6 +532,7 @@ async function act(b){
   const {do:action,id,index,rev}=b.dataset;
   const picking=modal.classList.contains('picker');
   if(action.startsWith('sp-'))return Spreads.act(b);
+  if(action.startsWith('cloud-'))return CloudUI.act(b);
   switch(action){
     case 'close':dismiss();break;
     case 'save':await save(true);break;
@@ -641,6 +644,7 @@ document.addEventListener('keydown',e=>{
 
 });
 let refreshing=false;
+modal.addEventListener('close',()=>refresh());
 async function refresh(){
   if(!ready||turning||refreshing||modal.open||dirty()||busy||Spreads.pending()||document.hidden)return;
   const seq=editSeq;
@@ -686,6 +690,7 @@ async function start(){
   }
   try{
     const state=await api('state');journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
+    Cloud.start();
     Spreads.update(state);ready=true;[view,day]=route();month=day.slice(0,7);loadEntry();render();
   }catch(err){
     console.error(err);ready=false;
@@ -695,3 +700,6 @@ async function start(){
 try{theme(localStorage.getItem('mw-star-paper')||'dark')}catch{theme('dark')}
 setInterval(refresh,10000);
 start();
+if(browserJournal&&'serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./offline.js').catch(()=>{}),{once:true});
+}

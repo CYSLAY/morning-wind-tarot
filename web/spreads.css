@@ -1,3 +1,47 @@
+/* 牌阵记录 */
+#sp-list{max-width:896px;padding-bottom:15px}
+#sp-list .section-top{border-bottom:1px solid var(--rule);padding-bottom:22px;margin:0;gap:15px;justify-content:flex-start}
+#sp-list .primary{margin-left:auto}
+.sp-entry{display:flex;gap:clamp(16px,3vw,34px);width:100%;padding:23px 0;line-height:1.55;text-align:left;scroll-margin-bottom:84px}
+.sp-entry+.sp-entry{border-top:1px solid var(--rule)}
+.sp-entry-text{flex:1;min-width:0}
+.sp-entry time,.sp-summary{font-size:14px;font-variant-numeric:tabular-nums;color:var(--sub)}
+.sp-entry strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:700 21px/1.5 var(--serif);letter-spacing:.025em;margin:5px 0 7px}
+.sp-entry .glyph{color:var(--sub)}
+.sp-summary{display:flex;align-items:baseline;gap:11px;white-space:nowrap}
+.sp-summary span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-summary span+span:before{content:"·";margin-right:11px}
+.sp-summary em{font-style:normal;color:var(--gold)}
+.sp-fan{--w:43px;display:grid;place-items:center;flex:none;width:calc(var(--w) * 2.4);height:calc(var(--w) * 2.2)}
+.sp-fan .art{width:var(--w);grid-area:1/1;border-radius:6.55%/3.5%;box-shadow:0 2px 6px #0305195c;transition:translate .25s var(--ease-out)}
+.sp-fan .art:first-child:not(:last-child){translate:-55% 2%;rotate:-11deg}
+.sp-fan .art:last-child:not(:first-child){translate:55% 2%;rotate:11deg}
+.sp-fan .art:nth-child(2):not(:last-child){z-index:1;translate:0 -5%}
+.sp-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(50px,10vh,100px) 0}
+.sp-empty .sp-fan{--w:66px;width:275px;max-width:100%;height:209px;background:url(orbit.svg) center/contain no-repeat;margin-bottom:22px}
+.sp-empty h2{font-size:21px;letter-spacing:.04em}
+.sp-empty p{font-size:15px;line-height:1.65;color:var(--sub);margin-top:10px;text-wrap:balance}
+@media(hover:hover){
+ .sp-entry:hover strong,.sp-entry:hover .glyph{color:var(--accent)}
+ .sp-entry:hover .art:nth-child(2):not(:last-child){translate:0 -11%}
+}
+@media(max-width:760px){
+ #sp-list .section-top{padding-bottom:16px;gap:10px}
+ #sp-list .section-top h1{font-size:24px}
+ #sp-list .primary{font-size:14px;height:40px;padding:0 14px;gap:5px}
+ .sp-entry{gap:13px;padding:17px 0}
+ .sp-entry time,.sp-summary{font-size:12px}
+ .sp-summary{column-gap:8px}
+ .sp-summary span+span:before{margin-right:8px}
+ .sp-entry strong{font-size:17px;margin:4px 0 6px}
+ .sp-entry .glyph{width:15px}
+ .sp-fan{--w:clamp(25px,8vw,37px)}
+ .sp-empty p{font-size:14px}
+}
+@media(max-width:360px){
+ #sp-list .section-top span{display:none}
+ .sp-entry{gap:9px}
+}
 /* 星夜桌面与手帐 */
 .sp-workspace{width:min(93vw,1250px);display:grid;grid-template-columns:1.34fr 1fr;align-items:center;gap:clamp(22px,4vw,62px)}
 .sp-sheet,.sp-table{min-width:0}

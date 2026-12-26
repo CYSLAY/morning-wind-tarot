@@ -35,7 +35,9 @@ async function flows({p,click,width}){
   const filled=()=>p.locator('.sp-slot.is-up').count();
   const fit=async()=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await width(390,844);
-  await p.goto(base+'#spreads');await p.waitForSelector('#sp-table');await fit();
+  await p.goto(base+'#spreads');await p.waitForSelector('#sp-list');await fit();
+  assert.equal(await slots().count(),0);
+  await click('sp-new');await p.waitForSelector('#sp-table');
   assert.equal(await slots().count(),3);
   assert.equal(await filled(),0);
   const ask='我该怎样安排下个月的学习计划？';
@@ -63,7 +65,10 @@ async function flows({p,click,width}){
   await click('sp-slot',0);await click('orient',0);await wait();await back();
   assert.equal(Object.values((await state()).spreads)[0].cards[0].reversed,false);
   await p.fill('#sp-notes','这是测试用的解读');await click('sp-save');await wait();
-  await p.reload();await p.waitForSelector('#sp-notes');assert.equal(await filled(),3);
+  await p.reload();await p.waitForSelector('#sp-list');
+  assert.equal(await slots().count(),0);
+  assert.ok((await p.textContent('#sp-list')).includes(ask));
+  await click('sp-open');await p.waitForSelector('#sp-notes');assert.equal(await filled(),3);
   assert.equal(await p.inputValue('#sp-notes'),'这是测试用的解读');
   await click('sp-new');await click('sp-layout');await click('sp-create');
   await p.fill('#sp-template-name','晴雨 <夜>');for(const v of [11,22,26,38])await click('sp-cell',v);
@@ -97,7 +102,10 @@ async function flows({p,click,width}){
   const file=p.waitForEvent('download');await click('export');
   const data=JSON.parse(fs.readFileSync(await (await file).path(),'utf8'));
   assert.equal(data.spreads.length,3);await back();
-  await click('sp-delete');await click('sp-remove');await p.waitForSelector('.sp-slot:not(.is-up)');
+  await click('sp-delete');await click('sp-remove');await p.waitForSelector('#sp-list');
+  assert.equal(await p.locator('.sp-entry').count(),2);
+  await click('sp-open');await p.waitForSelector('#sp-table');
+  await p.goBack();await p.waitForSelector('#sp-list');
   assert.equal(Object.keys((await state()).spreads).length,2);
   await click('day');await click('draw');await p.waitForSelector('.big-card .art:not([src*=orbit])');await click('history');
   await p.waitForSelector('.calendar img.art');await click('library');
@@ -123,7 +131,7 @@ async function migration({p,c,click,width}){
   });
   await p.goto(base+'#2025-01-04');await p.waitForSelector('#events');assert.equal(await p.inputValue('#events'),old.events);
   await p.waitForSelector('.big-card img');assert.ok((await p.locator('.big-card img').getAttribute('src')).includes('/M08.webp?v=3.5'));
-  await click('spreads');await p.waitForSelector('#sp-question');
+  await click('spreads');await p.waitForSelector('#sp-list');await click('sp-new');await p.waitForSelector('#sp-question');
   await p.evaluate(()=>{
     const f=document.getElementById("sp-question");
     f.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true}));
@@ -133,7 +141,7 @@ async function migration({p,c,click,width}){
   });
   await p.waitForFunction(()=>!Spreads.pending());
   const firstRead=await p.evaluate(async()=>Object.values((await api('state')).spreads)[0]);assert.equal(firstRead.question,'中文上屏');
-  const q=await c.newPage();await q.goto(base+'#spreads');await q.waitForSelector('#sp-table');
+  const q=await c.newPage();await q.goto(base+'#spreads');await q.waitForSelector('#sp-list');
   await p.fill('#sp-question','本页修改');
   await q.evaluate(async prev=>api('spreads/'+prev.id,'PUT',{...prev,question:'另一页修改'}),firstRead);
   await click('sp-save');await p.waitForSelector('[data-do="sp-duplicate"]');await click('sp-duplicate');await p.waitForFunction(()=>!Spreads.pending());
@@ -144,7 +152,8 @@ async function migration({p,c,click,width}){
   for(let j of [0,2,4,6,7,9,10,12,13,15,23,32,45,46,48])await click('sp-cell',j);
   await p.fill('#sp-template-name','十五星');
   await click('sp-store');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===15);
-  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);await p.reload();await p.waitForSelector('.sp-slot.is-up');
+  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);
+  await p.reload();await p.locator('.sp-entry').filter({hasText:'十五星'}).click();await p.waitForSelector('.sp-slot.is-up');
   await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===10);
   for(let j=0;j<10;j++){await click('sp-slot',j);await p.waitForFunction(()=>!turning&&!Spreads.pending())}
   await click('settings');await click('light');await click('close');await width(320,710);

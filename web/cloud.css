@@ -1,0 +1,17 @@
+#cloud-panel{padding:19px 0 21px;border-block:1px solid var(--rule);margin-bottom:20px}
+#cloud-panel h3,.cloud-controls,.cloud-row{display:flex;align-items:center;gap:9px}
+#cloud-panel .glyph,.cloud-link,.cloud-log small{color:var(--gold)}
+#cloud-panel .actions{gap:8px}
+#cloud-panel .actions button{font-size:14px;padding-inline:12px}
+#cloud-panel .cloud-alert{color:var(--danger)}
+.cloud-link{min-height:40px;font-size:14px}
+.cloud-controls,.cloud-row{justify-content:space-between}
+.cloud-controls{margin-top:8px}
+.cloud-foot{font-size:12px}
+.cloud-row{padding:15px 0;border-top:1px solid var(--rule);text-align:left;width:100%}
+.cloud-row span,.cloud-log p{overflow-wrap:anywhere}
+.cloud-log small{display:block;font-size:12px;margin:5px 0}
+.cloud-log .compare p{white-space:pre-wrap;max-height:38vh;overflow:auto}
+.cloud-attention{position:relative}
+.cloud-attention:after{position:absolute;content:"";width:8px;height:8px;border-radius:100%;background:var(--gold);top:4px;right:3px}
+@media(max-width:380px){#cloud-panel .actions button{font-size:13px;padding-inline:10px}}

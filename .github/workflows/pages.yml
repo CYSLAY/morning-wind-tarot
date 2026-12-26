@@ -23,11 +23,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Check page and deck
+        env:
+          MW_SUPABASE_URL: ${{ vars.MW_SUPABASE_URL }}
+          MW_PUBLISHABLE_KEY: ${{ vars.MW_PUBLISHABLE_KEY }}
         run: |
           test -s web/index.html
           test -s web/twin-orbit-stars.webp
-          node --check web/app.js
-          node --check web/browser-journal.js
+          node tools/pages-cloud.cjs
+          for script in web/*.js; do
+            node --input-type=module --check < "$script"
+          done
           node tests/check-meanings.cjs
           cards=(web/cards/*.webp)
           test "${#cards[@]}" -eq 78

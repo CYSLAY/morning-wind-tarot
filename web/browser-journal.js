@@ -10,7 +10,7 @@ const browserJournal = (() => {
   function open() {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 2);
+        const request = indexedDB.open(name, 3);
         request.onupgradeneeded = event => {
           const db = request.result;
           if (event.oldVersion < 1) db.createObjectStore('days', { keyPath: 'date' });
@@ -18,7 +18,9 @@ const browserJournal = (() => {
             db.createObjectStore('spreads', { keyPath: 'id' });
             db.createObjectStore('templates', { keyPath: 'id' });
           }
+          if (event.oldVersion < 3) db.createObjectStore('sync');
         };
+        request.onblocked = () => reject(new Error('请关闭其他旧版晨风标签页后刷新。'));
         request.onerror = () => reject(failure());
         request.onsuccess = () => {
           const db = request.result;
@@ -96,7 +98,10 @@ const browserJournal = (() => {
       const tx = reading ? db.transaction(Object.values(stores), 'readonly') :
         db.transaction(stores[collection], 'readwrite');
       let result;
-      tx.oncomplete = () => resolve(result);
+      tx.oncomplete = () => {
+        resolve(result);
+        if (!reading) window.dispatchEvent(new Event('mw-write'));
+      };
       tx.onabort = () => reject(failure());
       if (reading) {
         result = { local: false, phoneUrl: null };
@@ -135,5 +140,5 @@ const browserJournal = (() => {
       };
     });
   }
-  return { api, name };
+  return { api, name, open, stores, layout, spread };
 })();

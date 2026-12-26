@@ -1,0 +1,131 @@
+// Run node tests/check-cloud-db.cjs with @electric-sql/pglite installed.
+// All identities and data are fixtures in an isolated PostgreSQL instance.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {PGlite} = require('@electric-sql/pglite');
+const migration = fs.readFileSync(path.resolve(__dirname,
+  '../supabase/migrations/20261226000100_morning_wind.sql'), 'utf8');
+const owner = '00000000-0000-0000-0000-000000000001';
+const other = '00000000-0000-0000-0000-000000000002';
+const day = 'entries/2028-02-29';
+const spread = 'spreads/' + 'a'.repeat(32);
+const template = 'templates/' + 'b'.repeat(32);
+const card = {card:'M18',reversed:true};
+const entry = {...card,events:'碰到熟人',reflection:'月亮 🌛'};
+const layout = {name:'双牌',positions:[{x:0,y:2,label:'现状'},{x:3,y:1,label:'建议'}]};
+const reading = {layout,question:'明天如何安排？',notes:'',time:'2028-02-29T08:10',cards:[card,null]};
+
+async function test(db) {
+  const get = async (sql, values=[]) => (await db.query(sql, values)).rows[0].data;
+  const pull = () => get('select public.mw_pull() as data');
+  const history = k => get('select public.mw_history($1) as data',[k]);
+  const put = (k,r,v) => get('select public.mw_put($1,$2,$3::jsonb) as data',
+    [k,r,v === null ? null : JSON.stringify(v)]);
+  const denied = action => assert.rejects(action,{code:'42501'});
+  const invalid = action => assert.rejects(action,{code:'22023'});
+  const login = id => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+  await db.exec(`
+    create role authenticated;
+    create role anon;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create table auth.identities (user_id uuid, provider text, provider_id text);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid;
+    $$;
+    insert into auth.users values ('${owner}'), ('${other}');
+    insert into auth.identities values ('${owner}', 'github', '284229043'),
+      ('${other}', 'github', '111'), ('${other}', 'google', '284229043');
+    -- Model permissive defaults on existing hosted projects.
+    alter default privileges grant execute on functions to authenticated, anon;
+    alter default privileges grant all on tables to authenticated, anon;
+  `);
+  await db.exec(migration);
+  assert.equal(await get(`select relrowsecurity as data from pg_class
+    where oid = 'mw_private.versions'::regclass`), true);
+  assert.equal(await get(`select count(*)::int as data from pg_proc
+    where pronamespace = 'public'::regnamespace and proname like 'mw_%' and prosecdef`), 0);
+  // Foreign rows cannot be returned, even when the key matches our own.
+  await db.exec(`insert into mw_private.versions(owner_id, key, rev, value)
+    values ('${other}', '${day}', 1, '{"events":"other user"}');
+    set role anon;`);
+  await login(owner);
+  await denied(pull);
+  await denied(put(day,0,entry));
+  await denied(history(day));
+  await denied(get('select mw_private.account() as data'));
+  await db.exec('set role authenticated');
+  await login('');
+  await denied(pull);
+  await login(other);
+  await denied(pull);
+  await denied(history(day));
+  await denied(put(day,0,entry));
+  await denied(get('select mw_private.append_version($1,0,null) as data',[day]));
+  await login(owner);
+  await denied(db.exec('select * from auth.identities'));
+  for (const statement of ['delete from','update','insert into']) {
+    const suffix = statement === 'update' ? ' set rev=3' :
+      statement === 'insert into' ? ' default values' : '';
+    await denied(db.exec(statement + ' mw_private.versions' + suffix));
+  }
+  assert.deepEqual(await pull(),[]);
+  assert.deepEqual(await history(day),[]);
+  assert.deepEqual(await put(day,1,entry), {ok:false,row:null});
+  const saved = await put(day,0,entry);
+  assert.ok(Number.isFinite(Date.parse(saved.row.at)));
+  assert.deepEqual(saved, {ok:true,row:{key:day,value:entry,rev:1,at:saved.row.at}});
+  assert.deepEqual(await put(day,1,entry),saved);
+  const newer = await put(day,1,{...entry,events:'补充'});
+  assert.equal(newer.row.rev,2);
+  assert.deepEqual(await put(day,1,{...entry,events:'旧端'}),{ok:false,row:newer.row});
+  assert.deepEqual(await put(day,1,null),{ok:false,row:newer.row});
+  const removed = await put(day,2,null);
+  assert.equal(removed.row.rev,3);
+  assert.equal(removed.row.value,null);
+  assert.deepEqual(await pull(),[removed.row]);
+  assert.deepEqual(await put(day,0,entry),{ok:false,row:removed.row});
+  assert.deepEqual(await history(day),[removed.row,newer.row,saved.row]);
+  const restored = await put(day,3,saved.row.value);
+  assert.equal(restored.row.rev,4);
+  assert.deepEqual(restored.row.value,entry);
+  const savedLayout = await put(template,0,layout);
+  const partial = await put(spread,0,reading);
+  const removedLayout = await get('select mw_put($1,1,\'null\'::jsonb) as data',[template]);
+  assert.equal(removedLayout.row.value,null);
+  assert.deepEqual(await history(template),[removedLayout.row,savedLayout.row]);
+  assert.deepEqual(await pull(),[restored.row,partial.row,removedLayout.row]);
+  for (const [key, value] of [
+    [null, entry],['entries/2026-02-29',entry],['bad/key',null],['spreads/1',reading],
+    [day,{...entry,reversed:'false'}],[day,{...entry,events:'a'.repeat(50001)}],
+    [day,{...entry,rev:4}],[day,{...entry,reflection:undefined}],
+    [day,{...entry,card:'P15'}],[day,{...entry,card:'M22'}],[day,{}],[day,[]],
+    [template,{...layout,positions:[layout.positions[0],layout.positions[0]]}],
+    [template,{...layout,positions:[]}],[template,{...layout,name:' '}],
+    [template,{...layout,positions:[{x:'2',y:6,label:'A'}]}],
+    [spread,{...reading,cards:[card,card]}],[spread,{...reading,cards:[]}],
+    [spread,{...reading,cards:[null,{}]}],[spread,{...reading,layout:undefined}],
+    [spread,{...reading,time:'2026-02-29T00:00'}],[spread,{...reading,time:'2026-02-28T24:00'}]
+  ]) await invalid(put(key,0,value));
+  await invalid(put(day,-1,entry));
+  await invalid(put(day,null,entry));
+  assert.deepEqual(await pull(),[restored.row,partial.row,removedLayout.row]);
+  for(let rev=1;rev<=51;rev++) {
+    const change = await put(spread,rev,{...reading,notes:String(rev),cards:[card,{card:'P14',reversed:false}]});
+    assert.equal(change.row.rev,rev+1);
+  }
+  assert.deepEqual((await history(spread)).map(row=>row.rev),Array.from({length:50},(_,i)=>52-i));
+  assert.equal((await pull()).length,3);
+  await db.exec(`reset role; delete from auth.identities where user_id='${owner}'; set role authenticated;`);
+  await denied(pull);
+  await denied(put(day,4,null));
+  await denied(history(day));
+  console.log('Passed PostgreSQL migration, account isolation, RLS, validation, revision conflicts, deletion and recovery.');
+}
+
+(async () => {
+  const db = new PGlite();
+  try { await test(db); } finally { await db.close(); }
+})().catch(e=>{ console.error(e); process.exitCode=1; });

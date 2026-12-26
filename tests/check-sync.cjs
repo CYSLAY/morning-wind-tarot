@@ -1,0 +1,273 @@
+// Run with Playwright and Chromium. All URLs are intercepted, including Auth and RPC.
+// Two fresh browser profiles use synthetic sessions and an in-memory version log.
+'use strict';
+const {chromium}=require('playwright');
+const path=require('node:path'),assert=require('node:assert/strict');
+const web=path.resolve(__dirname,'../web');
+const base='https://cyslay.github.io/morning-wind-tarot/';
+const project='abcdefghijklmnopqrst';
+const config={url:'https://'+project+'.supabase.co',key:'sb_publishable_123456789012345678901234567890'};
+const db='morning-wind:'+new URL(base).pathname,authKey=db+':auth:'+project;
+const date='2026-01-01',daily='entries/'+date;
+const spreadID='a'.repeat(32),templateID='b'.repeat(32);
+const layout={name:'今天的方向',positions:[{x:0,y:1,label:'现状'},{x:1,y:0,label:'建议'}]};
+const reading={time:date+'T08:20',question:'应当留意什么？',notes:'',layout,cards:[{card:'W03',reversed:true},null]};
+const day={card:'M18',reversed:true,events:'早晨',reflection:'待确认'};
+const old={rev:4,updatedAt:date+'T01:00:00.000Z'};
+
+function session(n){
+  const id='00000000-0000-4000-8000-00000000000'+n,exp=Math.floor(Date.now()/1000)+3600;
+  const encode=body=>Buffer.from(JSON.stringify(body)).toString('base64url');
+  const provider=n===1?'284229043':'999999999';
+  const user={id,role:'authenticated',aud:'authenticated',app_metadata:{provider:'github',providers:['github']},
+    identities:[{provider:'github',id:provider,identity_data:{sub:provider}}]};
+  const token=[encode({alg:'HS256',typ:'JWT'}),encode({sub:id,exp,role:user.role,app_metadata:user.app_metadata}),encode('fixture')].join('.');
+  return {user,access_token:token,refresh_token:'fake-refresh-'+n,token_type:'bearer',expires_in:3600,expires_at:exp};
+}
+const owner=session(1),other=session(2);
+
+function mock(){
+  const logs=new Map(),errors=[],calls=[];
+  const latest=key=>logs.get(key)?.at(-1)||null;
+  async function handle(route,device){
+    const req=route.request(),url=new URL(req.url());
+    if(url.href.startsWith(base)){
+      const file=url.pathname.slice(new URL(base).pathname.length)||'index.html';
+      if(file==='cloud-config.js')return route.fulfill({contentType:'text/javascript',body:'window.MW_CLOUD='+JSON.stringify(config)});
+      if(!file.includes('..'))return route.fulfill({path:path.join(web,file)});
+    }
+    if(url.origin!==config.url){errors.push('unexpected origin '+url.origin);return route.abort()}
+    if(device.offline)return route.abort('internetdisconnected');
+    const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-methods':'GET, POST, OPTIONS',
+      'access-control-allow-headers':'authorization, apikey, content-type, x-client-info, x-supabase-api-version'};
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    const send=(json,status=200)=>route.fulfill({status,json,headers});
+    if(url.pathname==='/auth/v1/authorize'){
+      assert.equal(url.searchParams.get('provider'),'github');
+      assert.equal(url.searchParams.get('code_challenge_method').toLowerCase(),'s256');
+      device.challenge=url.searchParams.get('code_challenge');
+      const back=new URL(url.searchParams.get('redirect_to'));
+      assert.equal(back.origin+back.pathname,base);
+      back.searchParams.set('code','test-oauth-code');
+      return route.fulfill({contentType:'text/html',body:'<script>location.replace('+JSON.stringify(back.href)+')</script>'});
+    }
+    if(url.pathname==='/auth/v1/token'){
+      assert.equal(url.searchParams.get('grant_type'),'pkce');
+      const {auth_code,code_verifier}=req.postDataJSON();
+      assert.equal(auth_code,'test-oauth-code');
+      assert.equal(require('node:crypto').createHash('sha256').update(code_verifier).digest('base64url'),device.challenge);
+      return send({...owner,provider_token:'synthetic',provider_refresh_token:'synthetic'});
+    }
+    const token=req.headers().authorization;
+    const account=[owner,other].find(s=>'Bearer '+s.access_token===token);
+    if(!account||req.headers().apikey!==config.key){
+      errors.push('incorrect authentication headers');return send({},401);
+    }
+    if(url.pathname==='/auth/v1/user')return send(account.user);
+    if(url.pathname==='/auth/v1/logout'){
+      assert.equal(url.searchParams.get('scope'),'local','sign out only this device');
+      return route.fulfill({status:204,headers});
+    }
+    const proc=url.pathname.slice('/rest/v1/rpc/'.length);
+    assert.equal(url.pathname,'/rest/v1/rpc/'+proc);
+    assert.equal(req.method(),'POST');
+    calls.push({device,proc,account});
+    if(account!==owner)return send({code:'42501',message:'not allowed'},403);
+    const {p_key:key,p_rev:rev,p_value:value}=req.postDataJSON()||{};
+    if(proc==='mw_pull')return send([...logs.keys()].filter(key=>key!==device.omit).map(latest));
+    if(proc==='mw_history')return send([...(logs.get(key)||[])].reverse());
+    assert.equal(proc,'mw_put');
+    const current=latest(key);
+    if((current?.rev||0)!==rev)return send({ok:false,row:current});
+    assert.notEqual(value,undefined);
+    for(const field of ['date','id','rev','updatedAt','deleted'])assert.ok(!Object.hasOwn(value||{},field));
+    const row={key,rev:rev+1,value,at:new Date().toISOString()};
+    if(!logs.has(key))logs.set(key,[]);
+    logs.get(key).push(row);
+    if(device.hold===key)await new Promise(resolve=>{device.release=resolve});
+    return send({ok:true,row});
+  }
+  return {handle,latest,errors,calls,logs};
+}
+
+async function client(browser,server,width,rows,signedIn=true){
+  const ctx=await browser.newContext({viewport:{width,height:840},serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
+  const device={offline:false};
+  await ctx.route('**/*',r=>server.handle(r,device).catch(err=>{
+    server.errors.push(err.message);return r.abort().catch(()=>{});
+  }));
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(8500);
+  p.on('pageerror',e=>server.errors.push(e.message));
+  // Seed the exact previous browser schema before any new application code runs.
+  await p.goto(base+'moon.svg');
+  await p.evaluate(({db,rows,authKey,owner,signedIn})=>{
+    if(signedIn)localStorage.setItem(authKey,JSON.stringify(owner));
+    return new Promise((resolve,reject)=>{
+      const r=indexedDB.open(db,2);
+      r.onupgradeneeded=()=>{
+        for(const name of ['days','spreads','templates']){
+          const store=r.result.createObjectStore(name,{keyPath:name==='days'?'date':'id'});
+          for(const row of rows[name]||[])store.put(row);
+        }
+      };
+      r.onsuccess=()=>{r.result.close();resolve()};
+      r.onerror=()=>reject(r.error);
+    });
+  },{db,rows,authKey,owner,signedIn});
+  await p.goto(base+'#spreads');
+  await p.waitForSelector('#sp-list');
+  const click=action=>p.locator('[data-do="'+action+'"]').first().click();
+  const state=()=>p.evaluate(()=>api('state'));
+  const sync=()=>p.evaluate(async()=>{await Cloud.sync();return Cloud.status()});
+  const write=(key,body,method='PUT')=>p.evaluate(([k,b,m])=>api(k,m,b),[key,body,method]);
+  const settings=async()=>{
+    if(!await p.locator('dialog.settings[open]').count()){
+      if(await p.locator('dialog[open]').count())await click('close');
+      await click('settings');
+    }
+  };
+  const close=async()=>{if(await p.locator('dialog[open]').count())await click('close')};
+  const enable=async()=>{
+    await settings();
+    await p.waitForSelector('[data-do="cloud-enable"]');
+    assert.equal(server.calls.filter(c=>c.device===device).length,0,'no RPC before consent');
+    await click('cloud-enable');
+    await p.waitForFunction(()=>Cloud.status().enabled&&Cloud.status().last);
+    await close();
+  };
+  const offline=async value=>{device.offline=value;await ctx.setOffline(value)};
+  return {p,click,state,sync,write,settings,close,enable,offline,device};
+}
+
+async function run(browser,server){
+  const pc=await client(browser,server,1280,{
+    days:[{...old,date,...day}],spreads:[{...old,id:spreadID,...reading}],templates:[{...old,id:templateID,...layout}]
+  },false);
+  const second='2025-11-21';
+  const phone=await client(browser,server,375,{days:[{...old,date:second,...day,events:'手机旧记录'}]});
+  await pc.settings();await pc.click('cloud-login');
+  await pc.p.waitForSelector('[data-do="cloud-enable"]');
+  assert.equal(pc.p.url(),base+'#spreads');
+  assert.equal(await pc.p.locator('#sp-list').count(),1);
+  const clean=await pc.p.evaluate(k=>JSON.parse(localStorage.getItem(k)),authKey);
+  assert.equal(clean.provider_token,undefined);assert.equal(clean.provider_refresh_token,undefined);
+  await pc.enable();
+  assert.equal(server.logs.size,3);
+  assert.deepEqual(server.latest(daily).value,day);
+  assert.deepEqual(server.latest('spreads/'+spreadID).value,reading);
+  assert.deepEqual(server.latest('templates/'+templateID).value,layout);
+  await phone.enable();
+  assert.equal(server.logs.size,4);
+  await pc.sync();
+  assert.equal((await pc.state()).entries[second].events,'手机旧记录');
+  const copy=await phone.state();
+  assert.equal(copy.entries[date].reflection,day.reflection);
+  assert.deepEqual(copy.templates[templateID].positions,layout.positions);
+  assert.deepEqual(copy.spreads[spreadID].cards,reading.cards);
+  assert.equal(server.calls.filter(c=>c.proc==='mw_put').length,4,'no redundant pushes');
+  const before=await phone.p.evaluate(()=>SyncStore.backup());
+  assert.deepEqual(before.rows.map(r=>r.key),['entries/'+second],'backup precedes the first merge');
+  // A partial response must neither delete local data nor blindly create replacements.
+  pc.device.omit=daily;
+  assert.ok((await pc.sync()).error);
+  assert.deepEqual((await pc.state()).entries[date],{...old,date,...day});
+  assert.equal(server.calls.filter(c=>c.proc==='mw_put').length,4);
+  delete pc.device.omit;
+  assert.equal((await pc.sync()).error,'');
+  await phone.p.reload();await phone.p.waitForSelector('#sp-list');
+  await phone.p.getByText(reading.question,{exact:true}).first().waitFor();
+  assert.equal(await phone.p.locator('#sp-table').count(),0);
+
+  // The local copy must stay usable through a disconnect and flush by itself on reconnect.
+  await phone.offline(true);
+  const cards=[reading.cards[0],{card:'M07',reversed:false}];
+  await phone.write('spreads/'+spreadID,{...copy.spreads[spreadID],cards,notes:'离线续抽'});
+  await phone.write('templates/'+templateID,{...copy.templates[templateID],name:'手机重命名'});
+  assert.deepEqual((await phone.state()).spreads[spreadID].cards,cards);
+  assert.equal(server.latest('spreads/'+spreadID).value.notes,'');
+  await phone.offline(false);
+  await waitUntil(()=>server.latest('spreads/'+spreadID).value.notes==='离线续抽'&&
+    server.latest('templates/'+templateID).value.name==='手机重命名','automatic retry');
+  await pc.sync();
+  assert.deepEqual((await pc.state()).spreads[spreadID].cards,cards);
+  assert.equal((await pc.state()).templates[templateID].name,'手机重命名');
+
+  // Delay a completed upload. A second edit must survive the old acknowledgement.
+  const key='entries/'+second;
+  pc.device.hold=key;
+  const first=await pc.write(key,{...(await pc.state()).entries[second],events:'第一次修改'});
+  await waitUntil(()=>pc.device.release,'auto-sync upload');
+  await pc.write(key,{...first,events:'第二次修改'});
+  pc.device.hold=null;pc.device.release();
+  await waitUntil(()=>server.latest(key).value.events==='第二次修改','new edit survives delayed acknowledgement');
+  await phone.sync();
+  assert.equal((await phone.state()).entries[second].events,'第二次修改');
+  assert.deepEqual(await phone.p.evaluate(()=>SyncStore.backup()),before);
+
+  for(const choice of ['local','remote']){
+    await phone.offline(true);
+    await phone.write(daily,{...(await phone.state()).entries[date],events:'手机'+choice});
+    await pc.write(daily,{...(await pc.state()).entries[date],events:'电脑'+choice});
+    await pc.sync();
+    await phone.offline(false);
+    await phone.p.waitForFunction(()=>Cloud.status().conflicts===1);
+    assert.equal(server.latest(daily).value.events,'电脑'+choice);
+    assert.equal((await phone.state()).entries[date].events,'手机'+choice);
+    await phone.settings();await phone.click('cloud-review');await phone.click('cloud-'+choice);
+    await phone.p.waitForFunction(()=>Cloud.status().conflicts===0);
+    await phone.close();await phone.sync();await pc.sync();
+    const winning=choice==='local'?'手机local':'电脑remote';
+    assert.equal(server.latest(daily).value.events,winning);
+    for(const d of [phone,pc])assert.equal((await d.state()).entries[date].events,winning);
+  }
+  const archived=await phone.p.evaluate(()=>SyncStore.archived());
+  assert.ok(archived.some(row=>row.key===daily&&row.value.events==='手机remote'));
+
+  await pc.write(daily,{rev:(await pc.state()).entries[date].rev},'DELETE');
+  await pc.sync();await phone.sync();
+  assert.equal(server.latest(daily).value,null);
+  assert.equal((await phone.state()).entries[date],undefined);
+  await phone.settings();await phone.click('cloud-history');
+  await phone.p.locator('[data-do="cloud-versions"][data-key="'+daily+'"]').click();
+  await phone.p.locator('[data-do="cloud-restore"][data-rev="1"]').click();
+  await phone.click('cloud-apply');
+  await waitUntil(()=>server.latest(daily).value?.events===day.events,'restore historical version');
+  await phone.close();await pc.sync();
+  assert.equal((await pc.state()).entries[date].events,day.events);
+  assert.ok(server.logs.get(daily).some(row=>row.value===null),'restoring does not erase history');
+
+  await phone.settings();await phone.click('cloud-logout');
+  await phone.p.waitForFunction(k=>!localStorage.getItem(k),authKey);
+  await phone.close();
+  await phone.write(daily,{...(await phone.state()).entries[date],events:'仅本机修改'});
+  const attempts=server.calls.filter(c=>c.proc==='mw_put').length;
+  await phone.sync();
+  assert.equal(server.latest(daily).value.events,day.events);
+  await phone.p.evaluate(([k,s])=>localStorage.setItem(k,JSON.stringify(s)),[authKey,other]);
+  await phone.p.reload();await phone.p.waitForSelector('#sp-list');
+  await phone.settings();await phone.click('cloud-enable');
+  await phone.p.waitForFunction(()=>/账号/.test(Cloud.status().error)&&!Cloud.status().enabled);
+  assert.equal(server.calls.filter(c=>c.proc==='mw_put').length,attempts,'wrong account cannot receive local data');
+  assert.equal((await phone.state()).entries[date].events,'仅本机修改');
+  assert.equal(server.latest(daily).value.events,day.events);
+  assert.deepEqual(server.errors,[]);
+  console.log('Two browser profiles, simulated RPC: v2 merge, offline replay, conflicts, deletion, recovery and account isolation passed');
+}
+
+async function waitUntil(condition,label){
+  const start=Date.now();
+  while(!condition()){
+    if(Date.now()-start>10000)assert.fail(label+' timed out');
+    await new Promise(resolve=>setTimeout(resolve,60));
+  }
+}
+
+(async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN,
+    args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+  const server=mock();
+  try{await run(browser,server)}
+  catch(error){if(server.errors.length)console.error(server.errors);throw error}
+  finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
