@@ -25,6 +25,8 @@ async function check(browser,mobile){
     .filter(e=>e.clientWidth+2<e.scrollWidth).map(e=>e.className)),[]);
   await p.clock.setFixedTime(new Date('2027-03-04T07:20:00+08:00'));
   await p.goto(url+'?v=48');
+  const cover='.desk.day-cover .big-card[data-do="day-detail"]';
+  await p.waitForSelector('.desk.day-cover .big-card.back[data-do="draw"]');
   await click('recoverDay');
   await p.waitForSelector('.mw-recover');
   await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.sent=text}}));
@@ -42,6 +44,10 @@ async function check(browser,mobile){
   assert.equal(await command(),'记录力量 · 逆位');
   await checkFit();
   await click('confirm');
+  await p.waitForSelector('.day-cover #status');
+  await tap(cover);
+  await p.waitForSelector('.desk.day-compact #events');
+  await click('am');
   await p.fill('#morning','这份期待 <先停下来> 再判断');
   await click('pm');
   assert.equal(await p.locator('.morning-quote span').textContent(),'这份期待 <先停下来> 再判断');
@@ -51,7 +57,9 @@ async function check(browser,mobile){
   await click('pin');
   await click('save');
   await p.waitForFunction(()=>!busy&&!dirty());
-  await p.reload();await p.waitForSelector('.day-compact #events');
+  await p.reload();await p.waitForSelector(cover);
+  await tap('.day-cover .primary[data-do="day-detail"]');
+  await p.waitForSelector('.day-compact #events');
   assert.equal(await p.inputValue('#events'),'写下发生的事');
   assert.equal(await p.inputValue('#reflection'),'不一定相符');
   assert.equal(await p.getAttribute('[data-value="miss"]','aria-pressed'),'true');
@@ -60,9 +68,9 @@ async function check(browser,mobile){
   await checkFit();
   if(mobile){
     assert.ok((await p.locator('.big-card').boundingBox()).width<=60);
-    await click('hero');
+    await click('day-cover');await p.waitForSelector(cover);
     assert.ok((await p.locator('.big-card').boundingBox()).width>90);
-    await click('hero');
+    await tap(cover);await p.waitForSelector('.day-compact #events');
   }
   await click('personal');
   const state=()=>p.evaluate(()=>api('state'));
@@ -132,6 +140,9 @@ async function check(browser,mobile){
   await click('history');
   await p.fill('#findText','先停下来');
   await tap('#timeline .record');
+  await p.waitForSelector('.day-compact #events');
+  assert.equal(new URL(p.url()).hash,'#2027-03-04');
+  await p.reload();await p.waitForSelector('.day-compact #events');
   await tap('[data-value="miss"]');
   await click('pin');
   await click('editMorning');

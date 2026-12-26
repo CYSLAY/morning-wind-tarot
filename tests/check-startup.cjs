@@ -69,9 +69,23 @@ async function check(browser,mode){
       await p.evaluate(()=>{sessionStorage.recovered='yes'});
       await retry.click();
     }
-    await p.locator('#events').waitFor();
+    // A saved date link must still open its entry directly, including after a retry.
+    await p.locator('.desk.day-compact #events').waitFor();
     assert.equal(await p.inputValue('#events'),rows.days.events);
     assert.equal(await p.locator('#nav button').count(),4);
+    if(mode==='healthy'){
+      await p.locator('[data-do=day-cover]').first().click();
+      await p.locator('.desk.day-cover .big-card[data-do=day-detail] img.reverse').waitFor();
+      await p.locator('.day-cover [data-do=zoom]').waitFor();
+      await p.locator('.day-cover [data-do=day-detail].primary').waitFor();
+      assert.equal(await p.locator('#events').isVisible(),false);
+      await p.locator('[data-do=day-detail]').first().click();
+      await p.locator('.day-compact #events').waitFor();
+      assert.equal(await p.inputValue('#events'),rows.days.events);
+      await p.locator('#nav [data-do=day]').click();
+      await p.locator('.desk.day-cover .big-card.back[data-do=draw]').waitFor();
+      await p.locator('.day-cover [data-do=choose]').waitFor();
+    }
     const result=await p.evaluate(()=>api('state'));
     assert.deepEqual(result.entries,{[date]:rows.days});
     assert.deepEqual(result.templates,{[rows.templates.id]:rows.templates});

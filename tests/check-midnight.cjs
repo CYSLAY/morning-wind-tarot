@@ -7,6 +7,8 @@ const html=require('../tools/build-page.cjs')(web).replace(/window\.MW_CLOUD = [
 const home='https://mw-midnight.github.io/morning-wind-tarot/';
 const first='2026-12-26',second='2026-12-27',end='2026-12-31',next='2027-01-01';
 const stamp=(date,time)=>new Date(date+'T'+time+'+08:00');
+const back='.desk.day-cover .big-card.back[data-do=draw]';
+const face='.desk.day-cover .big-card[data-do=day-detail]';
 
 async function check(browser,start,fn,hash=''){
   const ctx=await browser.newContext({...devices['iPhone 15 Pro'],serviceWorkers:'block',
@@ -41,8 +43,10 @@ async function check(browser,start,fn,hash=''){
       await p.waitForFunction(()=>!refreshing);
     };
     const draw=async()=>{
-      await tap('.back');
-      await p.waitForSelector('#status');
+      await tap(back);
+      await p.waitForSelector(face);
+      await p.waitForSelector('.day-cover #status');
+      assert.equal(await p.locator('#events').isVisible(),false);
     };
     await fn({p,tap,jump,shown,rows,refresh,resume,draw});
     assert.deepEqual(errors,[]);
@@ -64,6 +68,7 @@ async function check(browser,start,fn,hash=''){
       await refresh();
       assert.equal(await shown(),first);
       assert.equal(new URL(p.url()).hash,'#'+first);
+      await p.waitForSelector('.day-compact #events');
       assert.equal(await p.locator('.big-card:not(.back)').count(),1);
       assert.deepEqual(await rows(),original);
       await tap('#nav [data-do=history]');
@@ -94,11 +99,14 @@ async function check(browser,start,fn,hash=''){
       await p.waitForSelector('.calendar .recorded[data-day="2026-12-26"] img.reverse');
     });
     await check(browser,first,async({p,tap,shown,resume,rows,refresh})=>{
+      await p.waitForSelector(back);
+      await p.waitForSelector('.day-cover .tap-hint span');
       await tap('[data-do=choose]');
       await tap('[data-id=M18]');
       await resume(second);
       await tap('[data-do=confirm]');
-      await p.waitForFunction(()=>!busy&&!!document.querySelector('#status'));
+      await p.waitForSelector(face);
+      await p.waitForFunction(()=>!busy&&!!document.querySelector('.day-cover #status'));
       await refresh();
       assert.equal(await shown(),first);
       assert.equal((await rows())[first].card,'M18');
@@ -106,6 +114,8 @@ async function check(browser,start,fn,hash=''){
     });
     await check(browser,first,async({p,draw,shown,resume,tap,refresh,rows})=>{
       await draw();
+      await tap('[data-do=day-detail]');
+      await p.waitForSelector('.day-compact #events');
       await p.fill('#events','跨日编辑中的文字');
       await resume(second);
       assert.equal(await shown(),first);
@@ -145,7 +155,7 @@ async function check(browser,start,fn,hash=''){
       await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
       await p.waitForFunction(()=>!refreshing);
       assert.equal(await shown(),second);
-      assert.equal(await p.locator('.back').count(),1);
+      await p.waitForSelector(back);
       await tap('.datebar [data-do=prev]');
       assert.equal(await shown(),first);
       assert.equal(await p.locator('.big-card:not(.back)').count(),1);

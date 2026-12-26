@@ -26,7 +26,7 @@ const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
 const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
 const blank = date=>({date,card:null,reversed:false,events:'',reflection:'',rev:0});
 const same = (a,b)=>a && b && ['date','card','reversed','events','reflection','morning','verdict'].every(k=>(a[k]??'')===(b[k]??''))&&!!a.pinned===!!b.pinned;
-let compactDay=false,morningOpen=false;
+let dayDetails=false,morningOpen=false;
 const verdictLabels={match:'有呼应',unclear:'不明显',miss:'不符合'};
 let insights={};
 let day=today(), month=day.slice(0,7), view='day', journal={}, entry=blank(day);
@@ -55,7 +55,6 @@ function keepDraft(){
 }
 function loadEntry(){
   entry=journal[day]?{...journal[day]}:blank(day);
-  compactDay=!!entry.card;
   morningOpen=day===today()&&new Date().getHours()<12&&!noteSaved();
   saveFailed=clash=false;
   try{
@@ -78,7 +77,8 @@ async function api(url,method='GET',body){
 function status(){
   if(browserJournal)CloudUI.updateBadge();
   let spot=$('#status');if(!spot)return;
-  $('[data-do="save"]').disabled=!!busy;
+  const saveButton=$('[data-do="save"]');
+  if(saveButton)saveButton.disabled=!!busy;
   const label=clash?'需要核对另一份记录':saveFailed?'未能保存，请重试':busy?'保存中…':dirty()?'有未保存的修改':
     browserJournal&&Cloud.status().configured?Cloud.dayStatus(entry):noteSaved()?'已保存':'已记录牌面';
   spot.innerHTML=icon(saveFailed||clash?'WarningCircle':dirty()||busy?'PencilLine':'CheckCircle',17)+label;
@@ -151,8 +151,10 @@ function bar(){
   if(browserJournal)CloudUI.update();
   document.title='晨风塔罗 · '+({day:'每日记录',spreads:'牌阵记录',history:'日历回顾',library:'牌意图鉴'})[view];
 }
-function datebar(){
-  return `<div class="datebar">${btn('history','CalendarBlank',`<time datetime="${day}">${format(day)}</time><span>${weekname(day)}</span>`,'date','按日期查看')}
+function datebar(details=false){
+  return `<div class="datebar">
+    ${details?btn('day-cover','CaretLeft','<span>牌面</span>','back-to-card','返回牌面'):''}
+    ${btn('history','CalendarBlank',`<time datetime="${day}">${format(day)}</time><span>${weekname(day)}</span>`,'date','按日期查看')}
     <div class="pager">${btn('prev','CaretLeft','','round','前一天')}${btn('today','','今天','today','回到今天')}${btn('next','CaretRight','','round','后一天',day>=today()?'disabled':'')}</div></div>`;
 }
 // Sample a remaining card and orientation without modulo bias.
@@ -172,19 +174,34 @@ function faceDown(){
     </span>
   </button>`;
 }
-function invitation(){
-  return `<div class="invitation">
-    <div class="invitation-art">${Sky.plate()}</div>
-    <div class="eyebrow"><span></span>DAILY TAROT<span></span></div>
-    <h1>${day===today()?'今日一牌':'每日一牌'}</h1>
-    <p>轻触卡背，随机翻开一张塔罗牌。</p>
-    <div class="choices">
+function skyCard(button){
+  return `<div class="sky-card">
+    <img src="orbit.svg" alt="" class="orbit" width="600" height="600">
+    ${button}
+  </div>`;
+}
+function dailyCover(c,r){
+  const name=c?c.title+' · '+pos(r):'';
+  const face=c?`<button type="button" class="big-card" data-do="day-detail" aria-label="${name}，查看详情">${art(c.id,r,true)}</button>`:faceDown();
+  const actions=c?`
+    <h1 class="cover-title">${c.title}<span>${icon(r?'ArrowDown':'ArrowUp',16)}${pos(r)}</span></h1>
+    <div class="cover-buttons">
+      ${btn('zoom','MagnifyingGlassPlus','','secondary','放大'+c.title+pos(r))}
+      ${btn('day-detail','','查看详情'+icon('ArrowRight',18),'primary')}
+    </div>
+    <div class="saved" id="status" role="status"></div>`:`
+    <h1 class="tap-hint" aria-live="polite"><i></i><span>点击卡背抽牌</span><i></i></h1>
+    <div class="cover-buttons">
       ${btn('draw','Sparkle','抽一张牌','primary')}
-      <div class="either"><span></span>或<span></span></div>
       ${btn('choose','Cards','记录实体牌','secondary')}
     </div>
-    ${browserJournal&&Cloud.status().configured?btn('recoverDay','ClockCounterClockwise','已抽过？找回记录','recover-day'):''}
+    ${browserJournal&&Cloud.status().configured?btn('recoverDay','ClockCounterClockwise','已抽过？找回记录','recover-day'):''}`;
+  app.innerHTML=`<div class="desk day-cover${c?'':' empty'}" data-face="${c?.id||'back'}" style="${Sky.color(c?.id)}">
+    ${datebar()}
+    <div class="stage">${skyCard(face)}</div>
+    <div class="cover-actions">${actions}</div>
   </div>`;
+  status();
 }
 async function turnCard(button,choice){
   const frame=$('.turn-card',button),front=$('.reveal',button);
@@ -256,16 +273,15 @@ async function draw(){
     turning=false;editSeq++;
     if(result){
       const face=$('.reveal img',button);
-      entry={...result};compactDay=existing;morningOpen=!existing;keepDraft();drawDay();
+      entry={...result};dayDetails=false;morningOpen=!existing;keepDraft();drawDay();
       if(face)$('.big-card .art').replaceWith(face);
       if(!reduce){
-        const paper=$('.journal');
-        paper.animate([{opacity:.6},{opacity:1}],{duration:200,easing:'ease'});
+        $('.cover-actions').animate([{opacity:.6},{opacity:1}],{duration:200,easing:'ease'});
         const delta=deskTop-$('.stage').getBoundingClientRect().top;
         if(Math.abs(delta)>1)$('.stage').animate([{transform:'translateY('+delta+'px)'},{transform:'translateY(0)'}],{duration:250,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
       }
       if(focused)$('.big-card').focus({preventScroll:true});
-      memo((existing?'已载入另一端的记录':'已记录')+'「'+card[result.card].title+' · '+pos(result.reversed)+'」');
+      if(existing)memo('已载入另一端的记录');
     }else{
       desk.removeAttribute('aria-busy');desk.classList.remove('turning');
       button.removeAttribute('aria-disabled');
@@ -275,20 +291,19 @@ async function draw(){
   }
 }
 function drawDay(){
-  const {reversed:r,card:id}=entry,c=card[id],m=c?meaning(id,r):null;
+  const {reversed:r,card:id}=entry,c=card[id];
+  if(!c||!dayDetails)return dailyCover(c,r);
+  const m=meaning(id,r);
   const hero=`<div class="stage">
-    <div class="sky-card">
-      <img src="orbit.svg" alt="" class="orbit" width="600" height="600">
-      ${c?`<button data-do="zoom" class="big-card" aria-label="放大${c.title}${pos(r)}">${art(id,r,true)}</button>`:
-        faceDown()}
-    </div>
-    ${c?`<div class="card-options">${btn('choose','Cards','更换牌面')}<i></i>${btn('reverse','ArrowsClockwise','转为'+pos(!r),'','切换为'+pos(!r))}</div>`:'<div class="tap-hint" aria-live="polite"><i></i><span>点击卡背抽牌</span><i></i></div>'}
-    </div>`;
-  const body=c?`<div class="intro ${id==='M18'?'lunar':''} ${c.title.length>=4?'long':''}">
+    ${skyCard(`<button data-do="zoom" class="big-card" aria-label="放大${c.title}${pos(r)}">${art(id,r,true)}</button>`)}
+    <div class="card-options">${btn('choose','Cards','更换牌面')}<i></i>${btn('reverse','ArrowsClockwise','转为'+pos(!r),'','切换为'+pos(!r))}</div>
+  </div>`;
+  const body=`<div class="intro ${id==='M18'?'lunar':''} ${c.title.length>=4?'long':''}">
     ${Sky.plate()}<div class="title-row"><h1>${c.title}</h1>${btn('reverse',r?'ArrowDown':'ArrowUp',pos(r),'orientation'+(r?' inverted':''),'切换为'+pos(!r))}</div>
     <div class="english">${c.num} <i>·</i> ${c.en}</div>
     <div class="reading"><div>${keywords(m)}</div>
       <button data-do="detail">查看牌意${icon('CaretRight',15)}</button>
+      ${btn('choose','Cards','更换牌面','mobile-choose')}
     </div></div>
     <div class="review-tabs" role="group" aria-label="记录和回看">
       ${btn('am','SunHorizon','晨间一牌','','','aria-pressed="'+morningOpen+'"')}
@@ -319,33 +334,52 @@ function drawDay(){
       <div class="saved" id="status" role="status"></div>
       ${btn('extras','DotsThree','','round more','更多记录操作')}
       ${btn('save','PenNib','保存记录','primary')}
-    </div>`:
-    invitation();
-  app.innerHTML=`<div data-face="${id||'back'}" style="${Sky.color(id)}" class="desk${c?compactDay?' day-compact':'':' empty'}">${hero}<section class="paper journal">${datebar()}${body}</section></div>`;
-  if(c){
-    $('.intro').insertAdjacentHTML('beforeend',btn('hero',compactDay?'CaretDown':'CaretUp',compactDay?'展开牌面':'收起牌面','toggle-hero','','aria-expanded="'+!compactDay+'"'));
-    $('#morning').value=entry.morning||'';
-    $('#events').value=entry.events;
-    $('#reflection').value=entry.reflection;
-  }
+    </div>`;
+  app.innerHTML=`<div data-face="${id}" style="${Sky.color(id)}" class="desk day-compact">${hero}<section class="paper journal">${datebar(true)}${body}</section></div>`;
+  $('#morning').value=entry.morning||'';
+  $('#events').value=entry.events;
+  $('#reflection').value=entry.reflection;
   status();
 }
-async function go(where,date=day,explicit=false,showSync=false){
+// Keep an entry in browser history for the second screen without putting
+// the card or notes in a URL. A new visit to Today always starts on the card.
+function openDayDetails(){
+  if(!entry.card||dayDetails)return;
+  history.replaceState({coverFor:day},'');
+  history.pushState({detailFor:day,pinned:fixedDate},'');
+  dayDetails=true;
+  drawDay();window.scrollTo(0,0);
+  app.focus({preventScroll:true});
+}
+async function backToCard(){
+  if(!await flush())return;
+  if(history.state?.detailFor===day&&history.state.pinned===fixedDate)return history.back();
+  // A calendar entry or a shared date link may have no preceding cover.
+  history.replaceState({coverFor:day},'');
+  dayDetails=false;
+  drawDay();window.scrollTo(0,0);
+  app.focus({preventScroll:true});
+}
+async function go(where,date=day,explicit=false,showSync=false,details=explicit){
   if(!await Personal.leave())return;
   if(turning||!(await flush())||turning)return;
   if(view==='spreads'&&!await Spreads.flush())return;
   const now=today();
   if(date>now)return;
   lastToday=now;
-  if(where==='day')fixedDate=explicit||date!==now;
+  if(where==='day'){
+    fixedDate=explicit||date!==now;
+    dayDetails=details;
+  }
   const changedDay=day!==date;
   if(changedDay){day=date;loadEntry()}
-  else if(where==='day'&&entry.card){compactDay=true;morningOpen=false}
   if(where==='history'&&view!=='history'){month=(fixedDate?day:now).slice(0,7);historyQuery=''}
   if(where==='library'&&view!=='library')library={q:'',group:'全部'};
   view=where;close();render();window.scrollTo(0,0);
   const dest=where==='day'?(fixedDate?(showSync?'#sync/':'#')+date:''):'#'+where;
-  if(location.hash!==dest)history.pushState(null,'',location.pathname+dest);
+  const state=where==='day'&&!details?{coverFor:day}:null;
+  if(location.hash!==dest)history.pushState(state,'',location.pathname+dest);
+  else if(state)history.replaceState(state,'');
   if(showSync)settings();
 }
 function render(){
@@ -630,8 +664,13 @@ async function act(b){
   switch(action){
     case 'close':dismiss();break;
     case 'save':await save(true);break;
-    case 'day':case 'today':await go('day',today());break;
-    case 'prev':case 'next':await go('day',shift(day,action==='prev'?-1:1),true);break;
+    case 'day':case 'today':
+      if(view==='day'&&dayDetails&&!fixedDate)await backToCard();
+      else await go('day',today());
+      break;
+    case 'prev':case 'next':
+      await go('day',shift(day,action==='prev'?-1:1),true,false,dayDetails&&!!entry.card);
+      break;
     case 'date':await go('day',b.dataset.day,true);break;
     case 'spreads':case 'history':case 'library':await go(action);break;
     case 'thisMonth':case 'prevMonth':case 'nextMonth':{
@@ -640,7 +679,8 @@ async function act(b){
       historyQuery=$('#findText').value='';calendar();timeline();break;
     }
     case 'draw':await draw();break;
-    case 'hero':compactDay=!compactDay;drawDay();window.scrollTo(0,0);break;
+    case 'day-detail':openDayDetails();break;
+    case 'day-cover':await backToCard();break;
     case 'am':case 'pm':case 'editMorning':
       morningOpen=action!=='pm';
       $('#first-look').hidden=!morningOpen;
@@ -679,9 +719,9 @@ async function act(b){
     case 'confirm':
       if(!picker.id)return;
       if(picker.place)return picker.place({card:picker.id,reversed:picker.rev});
-      if(!entry.card){compactDay=false;morningOpen=true}
+      if(!entry.card){dayDetails=false;morningOpen=true}
       entry.card=picker.id;entry.reversed=picker.rev;changed(false);close();drawDay();
-      if(await save())memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
+      if(await save()&&dayDetails)memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
     case 'detail':showDetail(entry.card,entry.reversed);break;
     case 'retryMeaning':retryMeaning(b);break;
     case 'info':showDetail(id,libraryOrientation(id));break;
@@ -713,7 +753,7 @@ async function act(b){
       b.disabled=true;
       try{
         await api('entries/'+day,'DELETE',{rev:entry.rev});editSeq++;
-        delete journal[day];entry=blank(day);keepDraft();close();drawDay();memo('记录已删除');
+        delete journal[day];entry=blank(day);dayDetails=false;keepDraft();close();drawDay();window.scrollTo(0,0);memo('记录已删除');
       }catch(e){close();await refresh();throw e}break;
     case 'useOther':case 'keepMine':{
       const v=modal.version;close();clash=false;editSeq++;
@@ -779,7 +819,7 @@ function rollDate(){
     }
     if(writing||editing())return;
     if(fixedDate&&day>now)history.replaceState(history.state,'',location.pathname+location.search);
-    if(!fixedDate||day>now){fixedDate=false;day=now;loadEntry()}
+    if(!fixedDate||day>now){fixedDate=false;dayDetails=false;day=now;loadEntry()}
     drawDay();
   }else if(view==='history'){
     const currentMonth=now.slice(0,7);
@@ -834,7 +874,13 @@ function route(){
   return ['day',today()];
 }
 window.addEventListener('popstate',()=>{
-  if(ready&&location.hash!=='#app')go(...route());
+  if(!ready||location.hash==='#app')return;
+  const args=route();
+  if(args[0]==='day'){
+    if(history.state?.detailFor===args[1])args[4]=true;
+    if(history.state?.coverFor===args[1]){args[3]=false;args[4]=false}
+  }
+  go(...args);
 });
 async function start(){
   if(location.protocol==='file:'){
@@ -852,6 +898,7 @@ async function start(){
     Cloud.start();
     let showSync;
     Spreads.update(state);ready=true;[view,day,fixedDate=false,showSync]=route();
+    dayDetails=fixedDate&&history.state?.coverFor!==day;
     lastToday=today();month=day.slice(0,7);loadEntry();render();
     if(showSync)settings();
   }catch(err){

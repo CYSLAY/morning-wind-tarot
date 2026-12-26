@@ -1,14 +1,14 @@
-/* Reading and writing share a page. Reduce the art only on a return visit. */
+/* Journal details keep the selected card in view while writing. */
 .datebar .pager .round:last-child{margin-right:0}
 .recover-day{font-size:14px;min-height:40px;color:var(--sub);margin-top:12px}
-.recover-day:hover,.markers button:hover,.toggle-hero:hover{color:var(--gold)}
+.recover-day:hover,.markers button:hover{color:var(--gold)}
 #cloud-panel .mw-recover{font-size:13px;margin:0}
 .in-journal{color:#efcf95;position:absolute;top:3%;right:6%;background:#0b1634ee;border-radius:6px;display:grid;place-items:center;width:22px;height:25px;box-shadow:0 1px 3px #1115}
-.toggle-hero{display:none}
-.desk:not(.empty) .journal{--section-gap:18px;--line:32px;padding-bottom:22px;min-width:0}
-.desk:not(.empty) .datebar{height:58px}
-.desk:not(.empty) .reading{margin-top:8px}
-.desk:not(.empty) .foot{margin-top:8px}
+
+.desk.day-compact .journal{--section-gap:18px;--line:32px;padding-bottom:22px;min-width:0}
+.desk.day-compact .datebar{height:58px}
+.desk.day-compact .reading{margin-top:8px}
+.desk.day-compact .foot{margin-top:8px}
 .review-tabs,.verdict div,.markers,.note-footer,.note-link strong,.note-cover,.note-filters{display:flex;align-items:center}
 .review-tabs{margin:10px 0 18px;border-bottom:1px solid var(--rule)}
 .review-tabs button{flex:1;min-height:48px;font-size:15px;color:var(--sub);position:relative;white-space:nowrap}
@@ -64,9 +64,9 @@
 .note-filters{flex-wrap:wrap;margin:12px 0 20px}
 .note-filters button{font-size:13px;min-height:36px;padding:0 12px}
 @media(min-width:761px){
- .desk:not(.empty){align-items:start}
- .desk:not(.empty) .stage{position:sticky;top:max(14px,calc((100svh - var(--cw) * 1.875 - 80px) / 2));margin-top:clamp(0px,3vh,36px)}
- main:has(.desk:not(.empty)){padding-block:clamp(18px,3vh,38px)}
+ .desk.day-compact{align-items:start}
+ .desk.day-compact .stage{position:sticky;top:max(14px,calc((100svh - var(--cw) * 1.875 - 80px) / 2));margin-top:clamp(0px,3vh,36px)}
+ main:has(.desk.day-compact){padding-block:clamp(18px,3vh,38px)}
 }
 @media(max-width:890px){
  .review-tabs button{font-size:14px;gap:5px}
@@ -84,13 +84,7 @@
  .day-compact .reading>div{display:none}
  .day-compact .intro .reading{justify-content:flex-start;margin-top:6px}
  .day-compact .reading button{font-size:14px}
- .toggle-hero{display:inline-flex;font-size:14px;gap:3px;min-height:36px;color:var(--sub)}
- .toggle-hero .glyph{width:15px;height:15px}
- .day-compact .toggle-hero{position:absolute;right:0;bottom:10px}
- .desk:not(.day-compact) .toggle-hero{position:absolute;top:11px;right:0}
- .desk:not(.day-compact) .intro:before{display:none}
- .desk:not(.day-compact) .intro.long .toggle-hero{position:static;display:flex;margin-left:auto}
- .desk:not(.empty) .journal{--line:32px;--section-gap:16px}
+ .desk.day-compact .journal{--line:32px;--section-gap:16px}
  .review-tabs{margin:6px 0 16px}
  .review-tabs button{min-height:46px}
  .review-tabs .glyph{width:16px;height:16px}
@@ -112,8 +106,6 @@
  .personal .note-filters{gap:6px}
  .note-filters button{padding-inline:9px}
  .pick-foot .primary{font-size:13px}
- .desk:not(.day-compact) .intro .toggle-hero{font-size:13px}
- .desk:not(.day-compact) .intro h1{font-size:26px}
 }
 @media(max-width:346px){
  .pick-foot{flex-direction:column}
@@ -122,6 +114,5 @@
  .day-compact .intro.long h1{letter-spacing:.03em}
  .day-compact .intro.long .orientation{padding-inline:6px}
  .day-compact .intro.long .title-row{gap:4px}
- .desk:not(.day-compact) .intro .toggle-hero{position:static;display:flex;margin-left:auto}
  .personal .switch button{padding-inline:8px}
 }

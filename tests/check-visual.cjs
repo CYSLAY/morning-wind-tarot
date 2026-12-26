@@ -21,12 +21,15 @@ async function check(browser,mobile,theme){
     p.on('pageerror',e=>errors.push(e.message));
     const tap=s=>p.locator(s)[mobile?'tap':'click']();
     const click=action=>tap('[data-do="'+action+'"]');
+    const cover='.desk.day-cover .big-card[data-do="day-detail"]';
+    const back='.desk.day-cover .big-card.back[data-do="draw"]';
     const fit=async()=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
-      'html,.journal,.datebar,.intro,.review-tabs,.verdict,.markers,.index,.filters,#grid')]
+      'html,.day-cover,.cover-actions,.journal,.datebar,.intro,.review-tabs,.verdict,.markers,.index,.filters,#grid')]
       .filter(e=>e.scrollWidth>e.clientWidth+2).map(e=>e.className||e.tagName)),[]);
 
     await p.clock.setFixedTime(at('07:20'));
     await p.goto(home);
+    await p.waitForSelector(back);
     const palette=await p.evaluate(()=>Object.fromEntries(window.DECK.map(({id})=>{
       const style=document.createElement('i').style;
       style.cssText=Sky.color(id);
@@ -38,35 +41,38 @@ async function check(browser,mobile,theme){
     await click('settings');await click(theme);await click('close');
     await fit();
     await click('choose');await tap('[data-id="M08"]');await click('confirm');
-    await p.waitForSelector('#status');
+    await p.waitForSelector('.day-cover #status');
+    await p.waitForSelector(cover);
     await click('library');
     await p.waitForSelector('[data-id="M08"] .in-journal');
     assert.equal(await p.locator('#grid .in-journal').count(),1);
     assert.equal(await p.locator('#grid .in-journal').textContent(),'1');
     await fit();
-    await click('day');
+    await tap('#nav [data-do="day"]');await p.waitForSelector(cover);
     for(const [time,sky] of [['07:20','dawn'],['14:05','day'],['18:30','dusk'],['21:00','night']]){
       await p.clock.setFixedTime(at(time));
       await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
       assert.equal(await p.getAttribute('html','data-sky'),sky,'on returning to the page');
       await p.reload();
-      await p.waitForSelector('#app .desk.day-compact[data-face="M08"] .sky-card');
+      await p.waitForSelector('#app .desk.day-cover[data-face="M08"] .sky-card');
       assert.equal(await p.getAttribute('html','data-sky'),sky);
       assert.equal(await p.locator('html.dark').count(),Number(theme==='dark'));
+      const aura=await p.locator('.desk[data-face="M08"] .sky-card').evaluate(el=>
+        ['--aura','--echo'].map(k=>getComputedStyle(el).getPropertyValue(k).trim()));
+      assert.deepEqual(aura,palette.M08,time);
+      await fit();
+      await tap(cover);
+      await p.waitForSelector('.desk.day-compact #events');
       const stamp=['dawn','day'].includes(sky)?'.solar':'.lunar-mark';
       assert.ok(await p.locator('.intro .celestial-plate '+stamp).isVisible(),time);
       await fit();
       if(mobile){
-        const face=p.locator('.big-card');
-        assert.ok((await face.boundingBox()).width<=60);
-        await click('hero');
-        await p.waitForSelector('.desk:not(.day-compact) .big-card');
-        assert.ok((await face.boundingBox()).width>90);
-        await fit();
-      }
-      const aura=await p.locator('.desk[data-face="M08"] .sky-card').evaluate(el=>
-        ['--aura','--echo'].map(k=>getComputedStyle(el).getPropertyValue(k).trim()));
-      assert.deepEqual(aura,palette.M08,time);
+        assert.ok((await p.locator('.big-card').boundingBox()).width<=60);
+        await click('day-cover');
+      }else await tap('#nav [data-do="day"]');
+      await p.waitForSelector(cover);
+      assert.ok((await p.locator(cover).boundingBox()).width>90);
+      await fit();
     }
 
     // Observe insertions before tapping. A short-lived trail must also fail reduced motion.
@@ -75,14 +81,15 @@ async function check(browser,mobile,theme){
         if(node.matches?.('.star-trail')||node.querySelector?.('.star-trail'))window.sawTrail=true;
       }
     }).observe(document.body,{childList:true,subtree:true}));
-    for(const policy of ['no-preference','reduce']){
+    for(const [policy,date] of [['no-preference','2027-03-03'],['reduce','2027-03-02']]){
       await p.emulateMedia({reducedMotion:policy});
-      await click('prev');
-      await p.waitForSelector('.big-card.back');
+      await tap('#nav [data-do="history"]');
+      await tap('.calendar [data-day="'+date+'"]');
+      await p.waitForSelector(back);
       await p.evaluate(()=>{window.sawTrail=false});
-      await tap('.big-card.back');
+      await tap(back);
       if(policy!=='reduce')await p.waitForFunction(()=>window.sawTrail);
-      await p.waitForSelector('.big-card:not(.back) .art');
+      await p.waitForSelector(cover+' .art');
       await p.waitForSelector('.star-trail',{state:'detached'});
       assert.equal(await p.evaluate(()=>window.sawTrail),policy!=='reduce');
       await fit();

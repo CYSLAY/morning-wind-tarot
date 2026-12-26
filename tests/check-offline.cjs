@@ -4,6 +4,7 @@ const {chromium}=require('playwright');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const web=path.resolve(__dirname,'../web');
 const page=require('../tools/build-page.cjs')(web)
+  .replace(/window\.MW_CLOUD = [^;]*;/,'window.MW_CLOUD = null;')
   .replace("location.hostname.endsWith('.github.io')","location.hostname==='127.0.0.1'");
 let slow=false;
 const types={'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp','.html':'text/html'};
@@ -25,6 +26,12 @@ const server=http.createServer((req,res)=>{
     const c=await browser.newContext({viewport:{width:360,height:790},reducedMotion:'reduce'});
     const p=await c.newPage();
     const click=action=>p.locator('[data-do="'+action+'"]').first().click();
+    const openDetail=async()=>{
+      await p.waitForSelector('.desk.day-cover .big-card[data-do=day-detail]');
+      assert.equal(await p.locator('#events').isVisible(),false);
+      await click('day-detail');
+      await p.waitForSelector('.desk.day-compact #events');
+    };
     p.setDefaultTimeout(10000);
     const url='http://127.0.0.1:'+server.address().port+'/';
     const cachePrefix='morning-wind:'+url+':public-v';
@@ -40,12 +47,12 @@ const server=http.createServer((req,res)=>{
       for(const [id,v] of Object.entries(versions))await cache.put('/cards/thumb/'+id+'.webp?v='+v,new Response('obsolete'));
       const previous=await caches.open(prefix+'44');
       await previous.put('/cards/thumb/M10.webp?v=3.5',new Response('obsolete'));
-      const priorShell=await caches.open(prefix+'52');
+      const priorShell=await caches.open(prefix+'53');
       await priorShell.put('/',new Response('obsolete'));
     },[cachePrefix,updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'53']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'54']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -92,13 +99,17 @@ const server=http.createServer((req,res)=>{
     await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-slot');
     await p.waitForFunction(()=>!Spreads.pending()&&document.querySelector('.sp-slot.is-up img')?.naturalWidth);
     await p.reload();await p.getByText('离线测试',{exact:true}).waitFor();
-    await click('day');await click('draw');
-    await p.waitForFunction(()=>document.querySelector('.big-card img:not([src*=orbit])')?.naturalWidth===256);
+    await click('day');
+    await p.locator('.desk.day-cover .big-card.back[data-do=draw]').click();
+    await p.waitForFunction(()=>document.querySelector('.day-cover .big-card[data-do=day-detail] img')?.naturalWidth===256);
+    await openDetail();
+    if(!await p.locator('#morning').isVisible())await click('am');
     await p.fill('#morning','离线第一印象');await click('pm');
     await p.fill('#events','离线日记');await click('verdict');await click('pin');await click('save');
     await click('personal');await p.fill('#my-summary','离线牌意');await click('close');
     await p.waitForFunction(()=>!busy&&!dirty());await p.reload();
-    await p.waitForSelector('#events');assert.equal(await p.inputValue('#events'),'离线日记');
+    await openDetail();
+    assert.equal(await p.inputValue('#events'),'离线日记');
     assert.equal(await p.inputValue('#morning'),'离线第一印象');
     assert.equal(await p.locator('.verdict [aria-pressed=true]').innerText(),'有呼应');
     await click('personal');assert.equal(await p.inputValue('#my-summary'),'离线牌意');await click('close');
@@ -110,7 +121,8 @@ const server=http.createServer((req,res)=>{
     assert.equal((await p.reload()).status(),503);
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
+    await openDetail();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v53 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v54 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily cover, draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

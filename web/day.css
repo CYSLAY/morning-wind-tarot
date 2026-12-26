@@ -1,0 +1,101 @@
+/* The card keeps its place through the flip, in either paper theme. */
+#app:has(.day-cover){
+  --dock:0px;
+  display:flex;align-items:center;justify-content:center;
+  padding:0 0 var(--dock);overflow-x:clip
+}
+.desk.day-cover{
+  --date-height:64px;--cap:62px;--action:46px;--hint:42px;--space:20px;
+  --cw:clamp(122px,min(76vw,(100svh - var(--head) - var(--dock) - var(--date-height) - var(--cap) - var(--action) - var(--hint) - var(--space) * 2 - 2px) * 916 / 1717),410px);
+  --ink:#fff2d9;--gold:var(--sunlight);--sub:#c3cce2;--accent:var(--sunlight);
+  --soft:#b2c4ff1a;--wash:#cfdeff1a;--white:#1a233c;--danger:#ffa593;
+  display:flex;flex-direction:column;align-items:center;gap:0;width:100%;color:var(--ink);
+  padding:var(--space) 0;isolation:isolate
+}
+.desk.day-cover .datebar{
+  width:min(91vw,370px);border:0;height:var(--date-height);position:relative;z-index:1;
+  padding-bottom:calc(var(--date-height) - 44px)
+}
+.day-cover .date{color:#fff3dc;min-height:42px}
+.day-cover .date:hover,.day-cover .recover-day:hover{color:var(--gold)}
+.day-cover .date .glyph{color:var(--gold)}
+.day-cover .pager .round{width:38px;height:42px}
+.desk.day-cover .stage{
+  position:relative;top:auto;--cw:inherit;margin:0;padding:0;width:100%;
+  overflow:visible;z-index:0
+}
+.day-cover .sky-card{width:min(100%,calc(var(--cw) * 2.15))}
+.desk.day-cover .sky-card .orbit{width:100%;max-width:none}
+.day-cover .big-card{cursor:pointer}
+.cover-actions{
+  width:min(92%,340px);display:flex;flex-direction:column;align-items:center;
+  min-height:calc(var(--cap) + var(--action) + var(--hint));position:relative
+}
+.cover-actions .tap-hint,.cover-title{
+  margin:0;display:flex;align-items:center;height:var(--cap);
+  text-shadow:0 2px 6px #02051da8;line-height:1.3
+}
+.cover-actions .tap-hint{font:500 15px var(--sans);letter-spacing:.11em;color:#f9dfb3}
+.cover-title{font-size:24px;letter-spacing:.08em;gap:12px}
+.cover-title span{display:flex;gap:3px;align-items:center;color:var(--gold);font:500 15px var(--sans);letter-spacing:.05em}
+.cover-buttons{display:flex;width:100%;gap:12px;justify-content:center}
+.cover-buttons button{
+  height:var(--action);font-size:15px;padding-inline:10px;
+  border-radius:13px;flex:1
+}
+.cover-buttons .primary{background:linear-gradient(105deg,#f9dfa7,#e9c18a);font-weight:600}
+.cover-buttons .secondary{background:#111c39b8;border-color:#ead6a677}
+.cover-buttons .secondary:hover{background:#243051}
+.cover-buttons [data-do=zoom]{flex:0 0 var(--action)}
+.cover-buttons [data-do=day-detail]{max-width:210px}
+.cover-actions .recover-day,.cover-actions .saved{
+  height:var(--hint);min-height:0;max-width:none;
+  color:var(--sub);margin:0;font-size:13px;gap:6px
+}
+.cover-actions .recover-day .glyph{width:16px}
+.day-cover.turning .cover-buttons{opacity:.65;pointer-events:none}
+
+/* A short route back to the same date. On small screens the editor keeps a thumbnail. */
+.back-to-card,.mobile-choose{font-size:14px;min-height:40px;color:var(--accent);gap:4px;white-space:nowrap}
+.back-to-card .glyph,.mobile-choose .glyph{width:16px}
+.day-compact .datebar{white-space:nowrap}
+.day-compact .datebar .date{margin-inline:auto}
+.day-compact .back-to-card:hover,.day-compact .mobile-choose:hover{color:var(--gold)}
+.day-compact .date .glyph,.day-compact .mobile-choose{display:none}
+@media (min-width:761px) and (max-width:980px),(max-width:490px){
+  .day-compact .date span{display:none}
+  .day-compact .datebar{gap:4px}
+  .day-compact .date{font-size:14px}
+}
+@media (max-width:760px){
+  #app:has(.day-cover){--dock:calc(59px + env(safe-area-inset-bottom))}
+  .desk.day-cover{--space:8px;--date-height:56px;--cap:54px;--hint:40px}
+  .day-cover .datebar{padding-inline:1px}
+  .day-cover .pager .round{width:34px}
+  .cover-title{font-size:22px}
+  .desk.day-compact .mobile-choose{display:inline-flex;margin-left:auto;color:var(--sub)}
+}
+@media (max-width:365px){
+  .day-compact .datebar .back-to-card span,.day-compact .mobile-choose .glyph{display:none}
+  .day-compact .back-to-card{width:30px}
+  .day-compact .datebar .date{font-size:13px}
+  .day-compact .datebar .pager .round{width:30px}
+  .cover-buttons{gap:9px}
+  .cover-buttons button{font-size:14px}
+}
+@media (max-height:700px){
+  .desk.day-cover{--space:4px;--date-height:48px;--cap:45px;--action:42px;--hint:36px}
+  .cover-title{font-size:20px}
+}
+@media (max-height:530px) and (min-width:540px){
+  .desk.day-cover{
+    --cw:clamp(98px,calc((100svh - var(--head) - var(--dock) - 32px) * 916 / 1717),238px);
+    display:grid;grid-template-columns:minmax(190px,1fr) minmax(280px,1fr);
+    width:min(92vw,860px);gap:0 24px
+  }
+  .desk.day-cover .stage{grid-column:1;grid-row:1 / 3}
+  .desk.day-cover .datebar,.day-cover .cover-actions{width:min(100%,340px);justify-self:center}
+  .desk.day-cover .datebar{align-self:end;gap:0;border-bottom:1px solid #ffffff29}
+  .day-cover .datebar .date span{display:none}
+  .day-cover .cover-actions{align-self:start}
+}
