@@ -347,6 +347,45 @@ async function retryEnrollment(browser){
   console.log('One failed first pull, v1 day recovery after reload and independent phone consent passed');
 }
 
+async function daySyncLink(browser){
+  const server=mock(),date='2025-12-26',empty='2025-12-25',key='entries/'+date;
+  const record={...day,events:'私密事件026',reflection:'私密解读026'};
+  const chat=await client(browser,server,390,{days:[{...old,date,...record}]},false,1);
+  const phone=await client(browser,server,390,{});
+  const summary=async(device,expected)=>{
+    const panel=device.p.locator('dialog.settings[open] #cloud-day');
+    await panel.waitFor();
+    assert.equal(await device.p.getAttribute('.datebar time','datetime'),expected);
+    assert.equal(await panel.locator('strong').innerText(),'2025年12月'+expected.slice(-2)+'日');
+    assert.doesNotMatch(await panel.innerHTML(),/私密事件026|私密解读026/);
+    return panel.innerText();
+  };
+  await chat.p.goto(base+'?v=47#sync/'+date);
+  await chat.p.locator('[data-do="cloud-login"]').waitFor();
+  const local=await summary(chat,date);
+  assert.match(local,/月亮\s*·\s*逆位\s+仅存本机/);
+  assert.equal(server.calls.length,0,'opening the link grants no permission to read or publish a diary');
+  await phone.enable();
+  await chat.click('cloud-login');
+  await chat.p.waitForSelector('#sync-state.synced');
+  assert.match(await summary(chat,date),/月亮\s*·\s*逆位\s+已同步/);
+  assert.deepEqual(server.latest(key)?.value,record);
+  await phone.p.goto(base+'?v=46#'+date);
+  await phone.p.waitForSelector('#sync-state.synced');
+  await phone.p.getByRole('button',{name:'放大月亮逆位'}).waitFor();
+  assert.equal(await phone.p.inputValue('#events'),record.events);
+  assert.equal(await phone.p.inputValue('#reflection'),record.reflection);
+  await phone.p.goto(base+'?v=47#sync/'+empty);
+  await phone.p.waitForSelector('#sync-state.synced');
+  assert.match(await summary(phone,empty),/没有/);
+  assert.equal((await phone.state()).entries[empty],undefined);
+  assert.equal(await phone.p.locator('.big-card.back').count(),1);
+  assert.deepEqual(server.calls.filter(c=>c.proc==='mw_put').map(c=>c.key),[key]);
+  assert.deepEqual(server.errors,[]);
+  await chat.p.context().close();await phone.p.context().close();
+  console.log('Date-specific sync link, private note summary, login return and empty-day safety passed');
+}
+
 async function drawAndClose(browser,pulling=false){
   const server=mock(),date='2025-12-26',key='entries/'+date;
   const pc=await client(browser,server,1280,{}),phone=await client(browser,server,390,{});
@@ -481,7 +520,8 @@ async function waitUntil(condition,label,timeout=10000){
   const server=mock();
   try{
     await run(browser,server);await sameDay(browser);
-    await retryEnrollment(browser);await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
+    await retryEnrollment(browser);await daySyncLink(browser);
+    await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
     await siblingTabs(browser);
   }
   catch(error){if(server.errors.length)console.error(server.errors);throw error}

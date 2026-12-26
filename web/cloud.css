@@ -4,6 +4,8 @@
 #cloud-panel .actions{gap:8px}
 #cloud-panel .actions button{font-size:14px;padding-inline:12px}
 #cloud-panel .cloud-alert{color:var(--danger)}
+#cloud-day{border-left:2px solid var(--gold);padding-left:12px;margin-bottom:12px}
+#cloud-day strong{color:var(--gold)}
 .cloud-link{min-height:40px;font-size:14px}
 .cloud-controls,.cloud-row{justify-content:space-between}
 .cloud-controls{margin-top:8px}

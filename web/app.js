@@ -302,7 +302,7 @@ function drawDay(){
   }
   status();
 }
-async function go(where,date=day,explicit=false){
+async function go(where,date=day,explicit=false,showSync=false){
   if(turning||!(await flush())||turning)return;
   if(view==='spreads'&&!await Spreads.flush())return;
   const now=today();
@@ -314,8 +314,9 @@ async function go(where,date=day,explicit=false){
   if(where==='history'&&view!=='history'){month=(fixedDate?day:now).slice(0,7);historyQuery=''}
   if(where==='library'&&view!=='library')library={q:'',group:'全部'};
   view=where;close();render();window.scrollTo(0,0);
-  const dest=where==='day'?(fixedDate?'#'+date:''):'#'+where;
+  const dest=where==='day'?(fixedDate?(showSync?'#sync/':'#')+date:''):'#'+where;
   if(location.hash!==dest)history.pushState(null,'',location.pathname+dest);
+  if(showSync)settings();
 }
 function render(){
   bar();
@@ -721,7 +722,9 @@ async function refresh(){
     const changed=journal[day]?.rev!==old[day]?.rev;
     if(changed)loadEntry();
     if(view==='day'&&changed){
-      drawDay();memo('已载入另一端的修改');
+      drawDay();
+      if(browserJournal&&$('#cloud-panel'))CloudUI.update();
+      memo('已载入另一端的修改');
     }else if(view==='history'&&JSON.stringify(journal)!==JSON.stringify(old)){
       calendar();timeline();
     }else if(view==='library'){
@@ -741,7 +744,10 @@ window.addEventListener('beforeunload',e=>{
 function route(){
   const dest=location.hash.slice(1);
   if(['spreads','history','library'].includes(dest))return [dest,today()];
-  if(/^\d{4}-\d{2}-\d{2}$/.test(dest)&&dest>='0001-01-01'&&dest<=today()&&iso(dateOf(dest))===dest)return ['day',dest,true];
+  // This shortcut only opens settings. Consent still belongs to this browser.
+  const hit=/^(sync\/)?(\d{4}-\d{2}-\d{2})$/.exec(dest);
+  if(hit&&hit[2]>='0001-01-01'&&hit[2]<=today()&&iso(dateOf(hit[2]))===hit[2])
+    return ['day',hit[2],true,!!hit[1]&&Cloud.status().configured];
   return ['day',today()];
 }
 window.addEventListener('popstate',()=>{
@@ -761,7 +767,10 @@ async function start(){
     });
     journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
     Cloud.start();
-    Spreads.update(state);ready=true;[view,day,fixedDate=false]=route();lastToday=today();month=day.slice(0,7);loadEntry();render();
+    let showSync;
+    Spreads.update(state);ready=true;[view,day,fixedDate=false,showSync]=route();
+    lastToday=today();month=day.slice(0,7);loadEntry();render();
+    if(showSync)settings();
   }catch(err){
     console.error(err);ready=false;
     app.innerHTML=`<div class="paper loading" role="alert"><p>${esc(err.message)}</p><button type="button" class="primary">重新打开</button></div>`;

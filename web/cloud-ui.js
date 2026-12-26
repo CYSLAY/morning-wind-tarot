@@ -3,10 +3,21 @@ const CloudUI=(()=>{
   let selected,versions=[],expected,chosen;
   const button=(id,label,cls='secondary',glyph='',attrs='')=>btn('cloud-'+id,glyph,label,cls,'',attrs);
   const date=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',year:'numeric'});
+  function dayCheck(s){
+    if(view!=='day')return '';
+    const row=journal[day];
+    const checked=s.enabled&&s.verified&&!s.busy&&!s.error&&!s.pending&&!s.conflicts&&
+      !Cloud.rows().some(r=>r.key==='entries/'+day&&r.value);
+    const detail=dirty()?'当前页面有未保存的内容，请先返回保存。':
+      row?card[row.card].title+' · '+pos(row.reversed)+'　'+Cloud.dayStatus(row):
+      checked?'本次核对时，这个浏览器和云端都没有当天的每日一牌。':'这个浏览器没有当天的每日一牌。';
+    return '<p id="cloud-day"><strong>'+esc(format(day))+'</strong><br>'+esc(detail)+'</p>';
+  }
   function panel(){
     const s=Cloud.status();
-    const title='<h3>'+icon('CloudCheck',19)+' 云同步</h3>';
+    const title='<h3>'+icon('CloudCheck',19)+' 云同步</h3>'+(s.configured?dayCheck(s):'');
     if(!s.configured)return title+'<p>云服务尚未连接，记录仅保存在当前浏览器。</p>';
+    if(view==='day'&&dirty())return title+button('return','返回每日记录','secondary');
     const warning=s.error?'<p class="cloud-alert">'+esc(s.error)+'</p>':'';
     if(!s.login&&s.github===undefined)return title+'<p>正在检查登录服务…</p>';
     if(!s.login&&s.github!==true)return title+'<p>'+(s.github===false?'GitHub 登录尚未启用':'暂时无法连接登录服务')+
@@ -88,6 +99,7 @@ const CloudUI=(()=>{
     b.disabled=true;
     try{
       switch(b.dataset.do){
+        case 'cloud-return':close();break;
         case 'cloud-check':await Cloud.checkLogin();break;
         case 'cloud-login':await Cloud.login();break;
         case 'cloud-logout':await Cloud.logout();settings();break;

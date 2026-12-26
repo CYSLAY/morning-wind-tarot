@@ -48,7 +48,7 @@ const Cloud = (() => {
     let authorized='';
     if(callback&&(code||here.searchParams.has('error')||here.hash.includes('error='))){
       // Remove the one-use code before displaying or loading more content.
-      history.replaceState(null,'',here.pathname+(/^(#(spreads|history|library|\d{4}-\d\d-\d\d))?$/.test(callback)?callback:''));
+      history.replaceState(null,'',here.pathname+(/^(#(spreads|history|library|(?:sync\/)?\d{4}-\d\d-\d\d))?$/.test(callback)?callback:''));
       sessionStorage.removeItem(prefix+':return');
     }
     try{
