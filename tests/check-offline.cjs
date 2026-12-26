@@ -29,19 +29,21 @@ const server=http.createServer((req,res)=>{
     const url='http://127.0.0.1:'+server.address().port+'/';
     const cachePrefix='morning-wind:'+url+':public-v';
     const revised={M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
+    const updated=['C08','C14','S02','S04','S07','S11','S12','W05'];
+    for(const id of updated)revised[id]='3.5.4';
     const current=Object.entries(revised).flatMap(([id,version])=>[
       '/cards/thumb/'+id+'.webp?v='+version,'/cards/'+id+'.webp?v='+version
     ]);
     const legacy=current.map(path=>path.replace(/\?v=.*/,'?v=3.5'));
-    // Keep a stale cached thumbnail from the old deck to exercise activation.
+    // Simulate all eight stale thumbnails from the previous cache.
     await p.goto(url+'moon.svg');
-    await p.evaluate(async ([name,thumb])=>{
+    await p.evaluate(async ([name,ids])=>{
       const cache=await caches.open(name);
-      await cache.put(thumb,new Response('obsolete'));
-    },[cachePrefix+'41','/cards/thumb/C03.webp?v=3.5']);
+      for(const id of ids)await cache.put('/cards/thumb/'+id+'.webp?v=3.5',new Response('obsolete'));
+    },[cachePrefix+'42',updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'42']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'43']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -86,6 +88,6 @@ const server=http.createServer((req,res)=>{
     await c.setOffline(false);
     await p.getByRole('link',{name:'重新打开'}).click();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v42 cache upgrade, C03, W10 and M14 legacy/current images, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
+    console.log('v43 cache upgrade, 11 legacy/current card pairs, slow response, offline restart, 78 thumbnails, daily draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
