@@ -11,7 +11,9 @@ const CloudUI=(()=>{
     const detail=dirty()?'当前页面有未保存的内容，请先返回保存。':
       row?card[row.card].title+' · '+pos(row.reversed)+'　'+Cloud.dayStatus(row):
       checked?'本次核对时，这个浏览器和云端都没有当天的每日一牌。':'这个浏览器没有当天的每日一牌。';
-    return '<p id="cloud-day"><strong>'+esc(format(day))+'</strong><br>'+esc(detail)+'</p>';
+    const help=!row&&!dirty()?'<p class="mw-recover">已抽过却没看到？用当时抽牌的浏览器打开核对链接，用同一 GitHub 账号同步，再回到这里刷新。链接只包含日期。</p>':'';
+    return '<p id="cloud-day"><strong>'+esc(format(day))+'</strong><br>'+esc(detail)+'</p>'+help+
+      button('copy','复制当天核对链接','cloud-link','Copy');
   }
   function panel(){
     const s=Cloud.status();
@@ -22,7 +24,7 @@ const CloudUI=(()=>{
     if(!s.login&&s.github===undefined)return title+'<p>正在检查登录服务…</p>';
     if(!s.login&&s.github!==true)return title+'<p>'+(s.github===false?'GitHub 登录尚未启用':'暂时无法连接登录服务')+
       '，记录仅保存在当前浏览器。</p>'+button('check','重新检查','cloud-link','ArrowsClockwise');
-    if(!s.login)return title+warning+'<p>手机和电脑请用同一 GitHub 账号。登录后会先备份本机内容，再自动合并每日记录、牌阵记录和自建牌阵。有冲突时由你选择。</p>'+
+    if(!s.login)return title+warning+'<p>手机和电脑请用同一 GitHub 账号。登录后会先备份本机内容，再自动合并每日记录、个人牌意、牌阵记录和自建牌阵。有冲突时由你选择。</p>'+
       '<div class="actions">'+button('login','使用 GitHub 登录并同步','primary')+'</div>';
     const exit=button('logout','退出登录','cloud-link');
     if(s.enrolling)return title+warning+'<p>'+(s.busy?'正在合并本机和云端的记录…':'首次同步未完成，本机记录已保留。联网后会自动重试。')+'</p>'+
@@ -41,7 +43,7 @@ const CloudUI=(()=>{
   function updateBadge(){
     const s=Cloud.status(),badge=$('#sync-state');
     if(badge){
-      const label=dirty()||Spreads.pending()?'待保存':s.starting?'连接中':s.error?'同步失败':s.conflicts?'待核对':
+      const label=dirty()||Spreads.pending()||Personal.pending()?'待保存':s.starting?'连接中':s.error?'同步失败':s.conflicts?'待核对':
         s.busy||s.enrolling?'同步中':!s.login?'登录同步':!s.enabled?'开启同步':
         s.pending?'待同步':!s.auto?'手动同步':s.verified?'已同步':'同步中';
       if(badge.textContent===label)return;
@@ -59,13 +61,15 @@ const CloudUI=(()=>{
   function summary(item){
     const {key,value:v}=item;
     if(key.startsWith('entries/'))return key.slice(8)+' · 每日记录';
+    if(key.startsWith('insights/'))return '我的牌意 · '+card[key.slice(9,12)].title+' · '+pos(key.endsWith('-1'));
     if(key.startsWith('templates/'))return '自建牌阵 · '+(v?.name||'已删除');
     return v?v.time.replace('T',' ')+' · '+(v.question.trim()||v.layout.name):'已删除的牌阵';
   }
   const describe=({value:v})=>{
     if(!v)return '已删除';
     const face=x=>x?card[x.card].title+' · '+pos(x.reversed):'未抽';
-    if(v.card)return [face(v),v.events&&'现实事件　'+v.events,v.reflection&&'我的解读　'+v.reflection].filter(Boolean).join('\n');
+    if('summary' in v)return [v.keywords&&'关键词　'+v.keywords,v.summary||'尚未填写个人牌意'].filter(Boolean).join('\n');
+    if(v.card)return [face(v),v.morning&&'第一印象　'+v.morning,v.verdict&&verdictLabels[v.verdict],v.pinned&&'代表记录',v.events&&'现实事件　'+v.events,v.reflection&&'我的解读　'+v.reflection].filter(Boolean).join('\n');
     if(v.cards)return [v.question,v.time.replace('T',' ')+'  '+v.layout.name,...v.cards.map((c,i)=>v.layout.positions[i].label+'　'+face(c)),v.notes].filter(Boolean).join('\n');
     return [v.name,...v.positions.map((p,i)=>(i+1)+'　'+p.label+'　'+(p.y+1)+' 行 '+(p.x+1)+' 列')].join('\n');
   };
@@ -99,6 +103,12 @@ const CloudUI=(()=>{
     b.disabled=true;
     try{
       switch(b.dataset.do){
+        case 'cloud-copy':{
+          const url=new URL('.',location.href).href+'#sync/'+day;
+          try{await navigator.clipboard.writeText(url);memo('已复制核对链接，只含日期')}
+          catch{window.prompt('在抽牌的浏览器里打开这个链接',url)}
+          break;
+        }
         case 'cloud-return':close();break;
         case 'cloud-check':await Cloud.checkLogin();break;
         case 'cloud-login':await Cloud.login();break;

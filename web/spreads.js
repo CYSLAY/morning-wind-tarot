@@ -12,6 +12,7 @@ const Spreads = (() => {
     layout('凯尔特十字','现状 阻碍 目标 基础 过去影响 近期发展 自身立场 周围环境 期望担忧 可能结果',[[1,1],[2,1],[1,0],[1,2],[0,1],[3,1],[4,3],[4,2],[4,1],[4,0]])
   ];
   let records={},templates={},work,design,selected,manual=false,changed=false,issue='',timer,writing,other;
+  let query='',unfinished=false,listView=false;
   const copy=v=>JSON.parse(JSON.stringify(v));
   const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   const now=()=>{const t=new Date();return `${iso(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`};
@@ -42,8 +43,10 @@ const Spreads = (() => {
     const before=records;
     records=data.spreads||{};templates=data.templates||{};
     if(view==='spreads'&&$('#sp-list')){
-      if(sessionKey!==key()||Object.keys(before).length!==count()||
-          Object.keys(records).some(id=>before[id]?.rev!==records[id].rev))render();
+      if(sessionKey!==key())render();
+      else if(Object.keys(before).length!==count()||Object.keys(records).some(id=>before[id]?.rev!==records[id].rev)){
+        if($('#sp-search')&&(count()||Object.keys(drafts).length))showRows();else render();
+      }
       return;
     }
     if(!work||pending())return;
@@ -53,14 +56,18 @@ const Spreads = (() => {
       if(view==='spreads'){if(work)editor();else render();memo(remote?'已载入另一端的修改':'这条牌阵记录已被移除')}
     }
   }
+  function savedStatus(){
+    return browserJournal?Cloud.itemStatus('spreads/'+work.id,work):local?'已存本机':'已存电脑';
+  }
   function statusLine(){
     if(browserJournal)CloudUI.updateBadge();
-    const line=$('#sp-status');if(!line)return;
-    line.textContent=issue||(writing?'保存中…':changed?'等待保存':work.rev?'已保存':'');
+    const line=$('#sp-status');if(!line||!work)return;
+    line.textContent=issue||(writing?'保存中…':changed?'等待保存':work.rev?savedStatus():'');
     line.classList.toggle('failed',!!issue);
     $('#sp-remove').hidden=!work.rev;
     $('#sp-save').disabled=!!writing||(!work.rev&&!changed);
   }
+  window.addEventListener('mw-status',()=>{if($('#sp-status'))statusLine()});
   function mark(auto=true){
     changed=true;issue='';editSeq++;remember();statusLine();clearTimeout(timer);
     if(auto&&!composing)timer=setTimeout(flush,950);
@@ -103,7 +110,7 @@ const Spreads = (() => {
   }
   function load(record,draft=false){
     if($('#sp-list')&&!history.state?.spreadEditor)history.pushState({spreadEditor:true},'');
-    close();work=record;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
+    close();work=record;listView=false;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
     editSeq++;remember();editor();window.scrollTo(0,0);
   }
   function dimensions(layout){
@@ -118,25 +125,34 @@ const Spreads = (() => {
   }
   function slot(p,j,dim){
     const item=work.cards[j],label=p.label,face=item&&card[item.card];
-    const celtic=dim.celtic;
+    const celtic=!listView&&dim.celtic;
     const action=item?face.title+' '+pos(item.reversed):manual?'选择实体牌':'随机抽一张';
+    const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
-      style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}">
+      ${place}>
       <span class="sp-card">${item?art(item.card,item.reversed,false,true):`<span class="turn-card"><span class="card-side cover"><img src="twin-orbit-stars.webp" class="art" alt="" draggable="false"></span><span class="card-side reveal" aria-hidden="true"></span></span>`}</span>
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
-      ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:''}</button>`;
+      ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
+        listView?`<span class="sp-name">${action}</span>`:''}
+      ${listView?icon('CaretRight',18):''}</button>`;
   }
   function table(){
     const {layout}=work,dim=dimensions(layout),n=filled(work),total=work.cards.length;
+    const compact=dim.w>=4||dim.h>2;
+    const canList=compact||total>=5||layout.positions.some(p=>p.label.length>5);
+    if(!canList)listView=false;
     dim.celtic=layout.name==='凯尔特十字'&&JSON.stringify(layout.positions)===JSON.stringify(presets[5].positions);
     const limit=[0,176,116,81,64,56,51,46][dim.h];
     const gap=dim.w>4?6:dim.w===4?12:20;
     const choices=btn('sp-mode','Sparkle','随机抽牌','','',`data-kind="draw" aria-pressed="${!manual}"`)+
       btn('sp-mode','Cards','记录实体牌','','',`data-kind="pick" aria-pressed="${manual}"`);
+    const board=listView?'sp-positions':`sp-board${compact?' compact':''}${dim.celtic?' sp-celtic':''}`;
     $('#sp-table').innerHTML=`<div class="sp-heading">${btn('sp-layout','',`<span>${esc(layout.name)}</span>${icon('CaretDown',17)}`,'sp-title','选择牌阵')}
       <span>${n} / ${total} 张</span></div>
-      <div class="sp-modes">${choices}</div>
-      <div class="sp-field"><div class="sp-board${dim.w>=4||dim.h>2?' compact':''}${dim.celtic?' sp-celtic':''}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
+      <div class="sp-controls"><div class="sp-modes">${choices}</div>
+        ${canList?btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view'):''}
+      </div>
+      <div class="sp-field"><div class="${board}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
         ${layout.positions.map((p,j)=>slot(p,j,dim)).join('')}
       </div></div>
       <p class="sp-hint" role="status">${icon('StarFour',13)}${n===total?'已完成，点牌面查看牌意或调整正逆位':manual?'点一个牌位，选入你抽到的实体牌':'轻触任意卡背，每次翻开一张，不重复'}</p>`;
@@ -191,8 +207,13 @@ const Spreads = (() => {
       if(location.hash!==hash)go(...route());
     }
   }
-  function cardActions(){
-    return `<div class="sp-adjust">${btn('sp-replace','Cards','更换牌面','secondary')}${btn('sp-clear','X','移除','danger')}</div>`;
+  function cardActions(preview){
+    const {reversed}=work.cards[selected];
+    const detail=preview===reversed?'切换牌意仅供预览':'正在预览'+pos(preview);
+    return `<div class="sp-adjust">
+      <span role="status">牌阵中为${pos(reversed)} · ${detail}</span>
+      ${btn('sp-orient','','改为'+pos(!reversed),'secondary','','data-rev="'+Number(!reversed)+'"')}
+      ${btn('sp-replace','Cards','更换牌面','secondary')}${btn('sp-clear','X','移除','danger')}</div>`;
   }
   function fan(cards){
     const items=cards.filter(Boolean);
@@ -214,19 +235,44 @@ const Spreads = (() => {
           ${drafts[e.id]?'<em>待保存</em>':n<total?'<em>未抽完</em>':''}</span>
       </span>${icon('CaretRight',18)}</button>`;
   }
+  function matches(e,q,term){
+    const [y,m,d]=e.time.slice(0,10).split('-');
+    const fields=[e.question,e.notes,e.layout.name,e.time.replace('T',' '),y+'/'+m+'/'+d,y+m+d,
+      y+'年'+Number(m)+'月'+Number(d)+'日',y+'年'+m+'月'+d+'日'];
+    if(fields.some(text=>text.toLowerCase().includes(q)))return true;
+    return term&&e.cards.some(item=>{
+      if(!item)return false;
+      const c=card[item.card],orientation=pos(item.reversed);
+      return [c.title+orientation,orientation+c.title,c.en,c.id,c.aliases].some(text=>text.toLowerCase().replace(/\s/g,'').includes(term));
+    });
+  }
+  function showRows(all=historyRows()){
+    const q=query.trim().toLowerCase(),term=q.replace(/[\s·]/g,''),rows=all.filter(e=>
+      (!unfinished||filled(e)<e.cards.length)&&(!q||matches(e,q,term)));
+    $('#sp-count').textContent=(q||unfinished?'找到 ':'共 ')+rows.length+' 次';
+    $('[data-do="sp-unfinished"]').setAttribute('aria-pressed',unfinished);
+    $('#sp-results').innerHTML=rows.map(historyRow).join('')||
+      `<div class="sp-no-results"><p>${q?'没有匹配的牌阵':'所有牌阵都已抽完'}</p>
+        ${btn('sp-reset','','查看全部牌阵','textbtn')}</div>`;
+  }
   function render(){
     readDrafts();
     work=null;
     const rows=historyRows();
+    if(!rows.length){query='';unfinished=false}
     app.innerHTML=`<section id="sp-list" class="paper index" aria-labelledby="sp-list-title">
       <header class="section-top"><h1 id="sp-list-title">牌阵记录</h1>
-        ${rows.length?`<span>共 ${rows.length} 次</span>`:''}
+        ${rows.length?'<span id="sp-count" role="status"></span>':''}
         ${btn('sp-new','Plus','新建牌阵','primary')}</header>
-      ${rows.length?rows.map(historyRow).join(''):`<div class="sp-empty">
+      ${rows.length?`<div class="sp-filters">
+        ${search(query,'问题、日期、牌名、牌阵或解读','sp-search')}
+        ${btn('sp-unfinished','','未抽完','secondary','','aria-pressed="false"')}
+      </div><div id="sp-results"></div>`:`<div class="sp-empty">
         ${fan([null,null,null])}
         <h2>还没有牌阵记录</h2><p>新建牌阵，写下问题，选好牌阵后逐张抽牌。</p>
       </div>`}
     </section>`;
+    if(rows.length)showRows(rows);
   }
   function backToList(){
     close();
@@ -300,7 +346,7 @@ const Spreads = (() => {
       design.id=uid();design.rev=0;memo('模板已在别处改动。再次保存会另建一份。');
     }finally{button.disabled=false}
   }
-  const previewCards=()=>work.cards.flatMap((item,slot)=>item?[{slot,id:item.card,r:item.reversed}]:[]);
+  const previewCards=()=>work.cards.flatMap((item,slot)=>item?[{slot,id:item.card,r:slot===selected?inspect.r:item.reversed}]:[]);
   function inspectSlot(j){
     const item=work.cards[j];
     selected=j;
@@ -311,13 +357,28 @@ const Spreads = (() => {
     if(view!=='spreads')return;
     switch(action){
       case 'sp-mode':manual=kind==='pick';remember();table();break;
+      case 'sp-view':listView=!listView;table();$('.sp-view').focus({preventScroll:true});break;
       case 'sp-slot':{
         if(work.cards[j])inspectSlot(j);
         else if(manual)pick(j);
         else await flip(b,j);
         break;
       }
-      case 'sp-clear':
+      case 'sp-orient':{
+        const item=work.cards[selected],reversed=!!+b.dataset.rev;
+        if(item.reversed===reversed)break;
+        item.reversed=reversed;mark(false);table();showDetail(item.card,reversed);
+        await flush();
+        break;
+      }
+      case 'sp-clear':{
+        const item=work.cards[selected];
+        pop('移除这张牌？',`<p>将从「${positionTitle()}」移除${card[item.card].title} · ${pos(item.reversed)}。其他牌位、问题和解读都会保留。</p>
+          <div class="actions">${btn('sp-cancel-clear','','取消','secondary')}${btn('sp-confirm-clear','','确认移除','danger')}</div>`);
+        break;
+      }
+      case 'sp-cancel-clear':showDetail(inspect.id,inspect.r);break;
+      case 'sp-confirm-clear':
         work.cards[selected]=null;
         close();mark(false);table();await flush();break;
       case 'sp-replace':pick(selected);break;
@@ -335,7 +396,9 @@ const Spreads = (() => {
       case 'sp-drop':
         pop('删除这份模板？',`<p>已保存的牌阵记录不会改变。</p><div class="actions">${btn('sp-layout','','取消','secondary')}${btn('sp-do-drop','Trash','删除模板','danger')}</div>`);break;
       case 'sp-do-drop':await saveLayout(b,true);break;
-      case 'sp-save':if(await flush())memo('已保存牌阵记录');break;
+      case 'sp-save':if(await flush())memo(savedStatus());break;
+      case 'sp-unfinished':unfinished=!unfinished;showRows();break;
+      case 'sp-reset':query=$('#sp-search').value='';unfinished=false;showRows();break;
       case 'sp-history':if(await flush())backToList();break;
       case 'sp-open':if(drafts[id]||records[id])load(copy(drafts[id]||records[id]),!!drafts[id]);break;
       case 'sp-delete':
@@ -365,7 +428,8 @@ const Spreads = (() => {
   function reading(event){
     const t=event.target;
     if(!t.id?.startsWith('sp-')&&t.dataset.slot===undefined)return;
-    if(t.id==='sp-template-name')design.name=t.value;
+    if(t.id==='sp-search'){query=t.value;showRows()}
+    else if(t.id==='sp-template-name')design.name=t.value;
     else if(t.dataset.slot!==undefined)design.positions[+t.dataset.slot].label=t.value;
     else if(['sp-question','sp-time','sp-notes'].includes(t.id)){
       work[t.id.slice(3)]=t.value;
@@ -376,13 +440,7 @@ const Spreads = (() => {
   document.addEventListener('compositionend',e=>{
     if(e.target.matches('#sp-question,#sp-notes')){composing=false;reading(e)}
   });
-  async function orient(reversed){
-    const item=work.cards[selected];
-    if(item.reversed!==reversed){item.reversed=reversed;mark(false);table()}
-    showDetail(item.card,reversed);
-    await flush();
-  }
   const positionTitle=()=>esc(work.layout.positions[selected].label);
-  return {act,cardActions,count,exportData,flush,orient,pending,positionTitle,render,update,previewCards,inspectSlot};
+  return {act,cardActions,count,exportData,flush,pending,positionTitle,render,update,previewCards,inspectSlot};
 
 })();

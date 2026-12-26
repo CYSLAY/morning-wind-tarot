@@ -26,8 +26,9 @@ WEB = ROOT / 'web'
 PORT = 47281
 CARD = re.compile(r'M(?:[01][0-9]|2[01])|[WCSP](?:0[1-9]|1[0-4])')
 ENTRY = re.compile(r'/api/entries/([0-9]{4}-[0-9]{2}-[0-9]{2})')
-SPREAD_ITEM = re.compile(r'/api/(spreads|templates)/([0-9a-f]{32})')
+SPREAD_ITEM = re.compile(r'/api/(?:(?:spreads|templates)/[0-9a-f]{32}|insights/(?:' + CARD.pattern + r')-[01])')
 FIELDS = ('card', 'reversed', 'events', 'reflection')
+COLLECTIONS = ('entries', 'spreads', 'templates', 'insights')
 
 
 def now():
@@ -40,9 +41,45 @@ class Conflict(Exception):
 
 def checked_text(value, limit, required=False):
     if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
-        raise ValueError('请检查牌阵中的文字和字数。')
+        raise ValueError('请检查记录中的文字和字数。')
     value.encode('utf-8')
     return value
+
+
+def checked_date(day):
+    if not isinstance(day, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
+        raise ValueError('请选择有效日期。')
+    try:
+        dt.date.fromisoformat(day)
+    except ValueError:
+        raise ValueError('请选择有效日期。') from None
+
+
+def checked_entry(data):
+    if (not isinstance(data.get('card'), str) or not CARD.fullmatch(data['card'])
+            or type(data.get('reversed')) is not bool):
+        raise ValueError('请选择有效的牌和方向。')
+    for key in ('events', 'reflection'):
+        checked_text(data.get(key), 50000)
+    fields = {key: data[key] for key in FIELDS}
+    morning = checked_text(data.get('morning', ''), 10000)
+    verdict = data.get('verdict', '')
+    pinned = data.get('pinned', False)
+    if verdict not in ('', 'match', 'unclear', 'miss') or type(pinned) is not bool:
+        raise ValueError('请检查对照结果和收藏状态。')
+    # Missing optional fields and cleared fields represent the same entry.
+    if morning:
+        fields['morning'] = morning
+    if verdict:
+        fields['verdict'] = verdict
+    if pinned:
+        fields['pinned'] = pinned
+    return fields
+
+
+def checked_insight(data):
+    return dict(summary=checked_text(data.get('summary'), 10000),
+                keywords=checked_text(data.get('keywords'), 200))
 
 
 def checked_layout(value):
@@ -91,6 +128,35 @@ def checked_spread(data):
                 notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
 
 
+VALIDATORS = dict(entries=checked_entry, spreads=checked_spread, templates=checked_layout,
+                  insights=checked_insight)
+
+
+def backup_rows(data):
+    version = data.get('schemaVersion', 1)
+    if (data.get('name') != '晨风塔罗' or type(version) is not int or version not in (1, 2)
+            or not isinstance(data.get('entries'), list)):
+        raise ValueError('请选择晨风塔罗导出的日记文件。')
+    result = {}
+    for collection in COLLECTIONS:
+        rows = data.get(collection, [])
+        if not isinstance(rows, list):
+            raise ValueError('备份中的记录格式有误。')
+        for row in rows:
+            if not isinstance(row, dict) or row.get('deleted', False) is not False:
+                raise ValueError('备份中含有无效或已删除的记录。')
+            item_id = row.get('date' if collection == 'entries' else 'id')
+            if collection == 'entries':
+                checked_date(item_id)
+            elif not isinstance(item_id, str) or not SPREAD_ITEM.fullmatch('/api/' + collection + '/' + item_id):
+                raise ValueError('备份中有无法识别的记录编号。')
+            key = collection, item_id
+            if key in result:
+                raise ValueError('备份中有重复的日期或记录编号。')
+            result[key] = VALIDATORS[collection](row)
+    return result
+
+
 class Journal:
     """Append-only revisions keep the previous contents, including after deletion."""
 
@@ -113,6 +179,7 @@ class Journal:
                 db.execute('PRAGMA user_version=2')
             elif version != 2:
                 raise RuntimeError('日记已由更新的版本保存，请使用新版本打开。')
+            db.execute('CREATE TABLE IF NOT EXISTS import_snapshot (id INTEGER PRIMARY KEY, value TEXT NOT NULL)')
 
     @staticmethod
     def _append(db, day, rev, fields):
@@ -123,32 +190,77 @@ class Journal:
                    (day, rev, json.dumps(payload, ensure_ascii=False) if payload else None, stamp))
         return payload or dict(date=day, rev=rev, deleted=True, updatedAt=stamp)
 
+    @staticmethod
+    def _state(db, include_deleted=False):
+        state = {kind: {} for kind in COLLECTIONS}
+        rows = db.execute('''SELECT 'entries', date, value FROM revisions JOIN
+            (SELECT date, MAX(rev) AS rev FROM revisions GROUP BY date) USING(date, rev)
+            UNION ALL SELECT collection, id, value FROM spread_revisions JOIN
+            (SELECT collection, id, MAX(rev) AS rev FROM spread_revisions GROUP BY collection, id)
+            USING(collection, id, rev)''')
+        for collection, item_id, value in rows:
+            if value is not None or include_deleted:
+                state[collection][item_id] = json.loads(value) if value is not None else None
+        return state
+
     def state(self):
         with closing(sqlite3.connect(self.path)) as db:
-            db.execute('BEGIN')
-            rows = db.execute('''SELECT date, value FROM revisions JOIN
-                (SELECT date, MAX(rev) AS rev FROM revisions GROUP BY date) USING(date, rev)
-                WHERE value IS NOT NULL''')
-            entries = {day: json.loads(value) for day, value in rows}
-            state = dict(entries=entries, spreads={}, templates={})
-            rows = db.execute('''SELECT collection, id, value FROM spread_revisions JOIN
-                (SELECT collection, id, MAX(rev) AS rev FROM spread_revisions GROUP BY collection, id)
-                USING(collection, id, rev) WHERE value IS NOT NULL''')
-            for collection, item_id, value in rows:
-                state[collection][item_id] = json.loads(value)
-            return state
+            return self._state(db)
+
+    def preview_import(self, data):
+        rows = backup_rows(data)
+        with closing(sqlite3.connect(self.path)) as db:
+            state = self._state(db, include_deleted=True)
+        result = []
+        for (kind, item_id), value in rows.items():
+            current = state[kind].get(item_id)
+            if item_id not in state[kind]:
+                status = 'add'
+            elif current is None:
+                status = 'deleted'
+            else:
+                status = 'same' if VALIDATORS[kind](current) == value else 'different'
+            result.append(dict(kind=kind, id=item_id, value=value, status=status))
+        return result
+
+    def import_missing(self, data):
+        rows = backup_rows(data)
+        if not rows:
+            raise ValueError('没有要补入的记录。')
+        # Revalidate the entire proposed set under the write lock. A new edit
+        # or deletion since preview invalidates the proposal, never the diary.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            state = self._state(db, include_deleted=True)
+            if any(item_id in state[kind] for kind, item_id in rows):
+                raise Conflict(None)
+            snapshot = {kind: [r for r in items.values() if r] for kind, items in state.items()}
+            snapshot.update(name='晨风塔罗', schemaVersion=2, exportedAt=now())
+            db.execute('INSERT OR REPLACE INTO import_snapshot VALUES (1,?)',
+                       (json.dumps(snapshot, ensure_ascii=False),))
+            for (kind, item_id), fields in rows.items():
+                if kind == 'entries':
+                    self._append(db, item_id, 1, fields)
+                else:
+                    self._append_item(db, kind, item_id, 1, fields)
+            return dict(count=len(rows))
+
+    def previous_import(self, check_only=False):
+        with closing(sqlite3.connect(self.path)) as db:
+            if check_only:
+                return db.execute('SELECT 1 FROM import_snapshot WHERE id=1').fetchone() is not None
+            row = db.execute('SELECT value FROM import_snapshot WHERE id=1').fetchone()
+            return json.loads(row[0]) if row else None
 
     def entries(self):
         return self.state()['entries']
 
     def save_spread_item(self, collection, item_id, data, delete=False):
         expected = data.get('rev')
-        if (collection not in ('spreads', 'templates') or not re.fullmatch(r'[0-9a-f]{32}', item_id)
+        if (not SPREAD_ITEM.fullmatch('/api/' + collection + '/' + item_id)
                 or data.get('id', item_id) != item_id or type(expected) is not int or expected < 0):
             raise ValueError('记录的编号或版本无效，请重新载入。')
-        fields = None
-        if not delete:
-            fields = checked_layout(data) if collection == 'templates' else checked_spread(data)
+        fields = None if delete else VALIDATORS[collection](data)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT rev, value FROM spread_revisions WHERE collection=? AND id=? '
@@ -159,33 +271,23 @@ class Journal:
                 raise Conflict(current)
             if current and fields and all(current[k] == v for k, v in fields.items()):
                 return current
-            result = dict(id=item_id, rev=last + 1, updatedAt=now())
-            result.update(fields if fields else dict(deleted=True))
-            db.execute('INSERT INTO spread_revisions VALUES (?,?,?,?,?)',
-                       (collection, item_id, result['rev'], None if delete else
-                        json.dumps(result, ensure_ascii=False), result['updatedAt']))
-            return result
+            return self._append_item(db, collection, item_id, last + 1, fields)
+
+    @staticmethod
+    def _append_item(db, collection, item_id, rev, fields):
+        result = dict(id=item_id, rev=rev, updatedAt=now())
+        result.update(fields if fields else dict(deleted=True))
+        db.execute('INSERT INTO spread_revisions VALUES (?,?,?,?,?)',
+                   (collection, item_id, rev, json.dumps(result, ensure_ascii=False)
+                    if fields else None, result['updatedAt']))
+        return result
 
     def save(self, day, data, delete=False):
-        if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day):
-            raise ValueError('请选择有效日期。')
-        try:
-            dt.date.fromisoformat(day)
-        except ValueError:
-            raise ValueError('请选择有效日期。') from None
+        checked_date(day)
         expected = data.get('rev')
         if type(expected) is not int or expected < 0 or data.get('date', day) != day:
             raise ValueError('记录的日期或版本无效，请重新载入。')
-        fields = None
-        if not delete:
-            if (not isinstance(data.get('card'), str) or not CARD.fullmatch(data['card'])
-                    or type(data.get('reversed')) is not bool):
-                raise ValueError('请选择有效的牌和方向。')
-            for key in ('events', 'reflection'):
-                if not isinstance(data.get(key), str) or len(data[key]) > 50000:
-                    raise ValueError('事件和心得各限 50000 字。')
-                data[key].encode('utf-8')
-            fields = {key: data[key] for key in FIELDS}
+        fields = None if delete else checked_entry(data)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT rev, value FROM revisions WHERE date=? '
@@ -194,7 +296,7 @@ class Journal:
             current = json.loads(row[1]) if row and row[1] else None
             if expected != (last if current else 0) or (delete and not current):
                 raise Conflict(current)
-            if current and fields and all(fields[k] == current[k] for k in FIELDS):
+            if current and fields and checked_entry(current) == fields:
                 return current
             return self._append(db, day, last + 1, fields)
 
@@ -359,23 +461,32 @@ class Handler(BaseHTTPRequestHandler):
         if target.netloc or target.scheme or not self.authenticated(target):
             return
         path = target.path
+        if path.startswith('/api/backup/') and not server.local:
+            return self.error(403, '请在电脑端管理备份。')
         if self.command in ('GET', 'HEAD'):
             if path == '/api/state':
                 return self.reply(200, dict(service.journal.state(), local=server.local,
                                             phoneUrl=service.phone_url() if server.local else None))
             if path == '/api/health' and server.local:
                 return self.reply(200, dict(service='morning-wind-journal'))
+            if path in ('/api/backup/previous', '/api/backup/available'):
+                return self.reply(200, service.journal.previous_import(path.endswith('/available')))
             return self.static(path)
         if (self.headers.get_content_type() != 'application/json'
                 or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none')
                 or self.headers.get('Transfer-Encoding')):
             return self.error(403, '只能在晨风页面内修改日记。')
         length = int(self.headers.get('Content-Length', '0'))
-        if not 0 < length <= 1_300_000:
+        backup = self.command == 'POST' and path in ('/api/backup/preview', '/api/backup/import')
+        if not 0 < length <= (16 * 1024 * 1024 if backup else 1_300_000):
             return self.error(413, '记录为空或过长。')
         data = json.loads(self.rfile.read(length).decode('utf-8'))
         if not isinstance(data, dict):
             return self.error(400, '请检查记录格式。')
+        if backup:
+            if path == '/api/backup/preview':
+                return self.reply(200, service.journal.preview_import(data))
+            return self.reply(200, service.journal.import_missing(data))
         if path == '/api/lan' and self.command == 'POST':
             if not server.local:
                 return self.error(403, '请从电脑端设置手机连接。')
@@ -389,10 +500,10 @@ class Handler(BaseHTTPRequestHandler):
         match = ENTRY.fullmatch(path)
         if match and self.command in ('PUT', 'DELETE'):
             return self.reply(200, service.journal.save(match[1], data, self.command == 'DELETE'))
-        match = SPREAD_ITEM.fullmatch(path)
-        if match and self.command in ('PUT', 'DELETE'):
+        if SPREAD_ITEM.fullmatch(path) and self.command in ('PUT', 'DELETE'):
+            collection, item_id = path.split('/')[-2:]
             return self.reply(200, service.journal.save_spread_item(
-                match[1], match[2], data, self.command == 'DELETE'))
+                collection, item_id, data, self.command == 'DELETE'))
         self.error(404, '请求的页面不存在。')
 
     def request_api(self):

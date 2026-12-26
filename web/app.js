@@ -25,7 +25,10 @@ const art = (id, rev=false, full=false, eager=full) => `<img src="${cardUrl(id,f
 const meaning = (id,rev)=>window.MEANINGS?.[id]?.[Number(rev)];
 const keywords = m=>(m?.tags||[]).map(t=>`<span>${esc(t)}</span>`).join('');
 const blank = date=>({date,card:null,reversed:false,events:'',reflection:'',rev:0});
-const same = (a,b)=>a && b && ['date','card','reversed','events','reflection'].every(k=>a[k]===b[k]);
+const same = (a,b)=>a && b && ['date','card','reversed','events','reflection','morning','verdict'].every(k=>(a[k]??'')===(b[k]??''))&&!!a.pinned===!!b.pinned;
+let compactDay=false,morningOpen=false;
+const verdictLabels={match:'有呼应',unclear:'不明显',miss:'不符合'};
+let insights={};
 let day=today(), month=day.slice(0,7), view='day', journal={}, entry=blank(day);
 let local=false,phoneUrl=null,ready=false,historyQuery='',lastToday=day,fixedDate=false;
 let busy=null,timer,toastTimer,editSeq=0,saveFailed=false,composing=false,clash=false;
@@ -34,7 +37,7 @@ const dirty=()=>!!entry.card&&!same(entry,journal[day]);
 const savedDays = ()=>Object.keys(journal).sort().reverse();
 const key = d=>(browserJournal?.name||'')+'mw-draft-'+d;
 const latest = ()=>savedDays().map(s=>journal[s]);
-const noteSaved = ()=>entry.events.trim()||entry.reflection.trim();
+const noteSaved = ()=>entry.events.trim()||entry.reflection.trim()||entry.morning?.trim()||entry.verdict||entry.pinned;
 function memo(text,wait=2500){
   const t=$('#toast');
   if(modal.open){
@@ -52,11 +55,13 @@ function keepDraft(){
 }
 function loadEntry(){
   entry=journal[day]?{...journal[day]}:blank(day);
+  compactDay=!!entry.card;
+  morningOpen=day===today()&&new Date().getHours()<12&&!noteSaved();
   saveFailed=clash=false;
   try{
     const draft=JSON.parse(sessionStorage.getItem(key(day)));
     if(draft && draft.date===day && card[draft.card] && !same(draft,entry)){
-      entry=draft;saveFailed=true;memo('已恢复上次未保存的内容，请核对后保存。',4200)
+      entry=draft;morningOpen=!!draft.morning;saveFailed=true;memo('已恢复上次未保存的内容，请核对后保存。',4200)
     }
   }catch{}
 }
@@ -178,6 +183,7 @@ function invitation(){
       <div class="either"><span></span>或<span></span></div>
       ${btn('choose','Cards','记录实体牌','secondary')}
     </div>
+    ${browserJournal&&Cloud.status().configured?btn('recoverDay','ClockCounterClockwise','已抽过？找回记录','recover-day'):''}
   </div>`;
 }
 async function turnCard(button,choice){
@@ -249,7 +255,7 @@ async function draw(){
     turning=false;editSeq++;
     if(result){
       const face=$('.reveal img',button);
-      entry={...result};keepDraft();drawDay();
+      entry={...result};compactDay=existing;morningOpen=!existing;keepDraft();drawDay();
       if(face)$('.big-card .art').replaceWith(face);
       if(!reduce){
         const paper=$('.journal');
@@ -283,26 +289,48 @@ function drawDay(){
     <div class="reading"><div>${keywords(m)}</div>
       <button data-do="detail">查看牌意${icon('CaretRight',15)}</button>
     </div></div>
-    <div class="flourish" aria-hidden="true"><i></i>✦<i></i></div>
+    <div class="review-tabs" role="group" aria-label="记录和回看">
+      ${btn('am','SunHorizon','晨间一牌','','','aria-pressed="'+morningOpen+'"')}
+      ${btn('pm','MoonStars','晚间回看','','','aria-pressed="'+!morningOpen+'"')}
+      ${btn('personal','BookOpenText','我的牌意','','','aria-haspopup="dialog"')}
+    </div>
     <div class="writing">
+    <section id="first-look" ${morningOpen?'':'hidden'}>
+      <label for="morning">${icon('SunHorizon',22)}第一印象 <small>可不填</small></label>
+      <textarea id="morning" maxlength="10000" rows="2" autocomplete="off" placeholder="看到这张牌，最先想到什么…" spellcheck="false"></textarea>
+    </section>
+    <button class="morning-quote" data-do="editMorning" ${morningOpen||!entry.morning?.trim()?'hidden':''}>
+      <strong>早晨的第一印象 ${icon('PencilLine',15)}</strong><span>${esc(entry.morning?.trim())}</span>
+    </button>
     <label for="events">${icon('Notebook',22)}现实事件</label>
     <textarea id="events" name="events" autocomplete="off" maxlength="50000" rows="3" placeholder="写下${day===today()?'今天':'这一天'}让你印象深刻的事…" spellcheck="false"></textarea>
     <label for="reflection">${icon('Feather',23)}我的解读</label>
     <textarea id="reflection" name="reflection" autocomplete="off" maxlength="50000" rows="2" placeholder="这些事和「${c.title}」的${pos(r)}有什么呼应？" spellcheck="false"></textarea>
+    <fieldset class="verdict">
+      <legend><span>${entry.morning?.trim()?'和早晨的想法相比':'和这张牌的呼应'}</span><small>可不选</small></legend>
+      <div>${Object.entries(verdictLabels).map(([key,word])=>btn('verdict','',word,'','',`data-value="${key}" aria-pressed="${entry.verdict===key}"`)).join('')}</div>
+    </fieldset>
+    <div class="markers">
+      ${btn('pin','BookmarkSimple',entry.pinned?'已收为代表记录':'收为代表记录','','','aria-pressed="'+!!entry.pinned+'"')}
+      ${btn('personalHistory','ClockCounterClockwise','同牌回看','','回看同牌同方向的记录')}
+    </div>
     </div><div class="foot">
       <div class="saved" id="status" role="status"></div>
       ${btn('extras','DotsThree','','round more','更多记录操作')}
       ${btn('save','PenNib','保存记录','primary')}
     </div>`:
     invitation();
-  app.innerHTML=`<div class="desk${c?'':' empty'}">${hero}<section class="paper journal">${datebar()}${body}</section></div>`;
+  app.innerHTML=`<div class="desk${c?compactDay?' day-compact':'':' empty'}">${hero}<section class="paper journal">${datebar()}${body}</section></div>`;
   if(c){
+    $('.intro').insertAdjacentHTML('beforeend',btn('hero',compactDay?'CaretDown':'CaretUp',compactDay?'展开牌面':'收起牌面','toggle-hero','','aria-expanded="'+!compactDay+'"'));
+    $('#morning').value=entry.morning||'';
     $('#events').value=entry.events;
     $('#reflection').value=entry.reflection;
   }
   status();
 }
 async function go(where,date=day,explicit=false,showSync=false){
+  if(!await Personal.leave())return;
   if(turning||!(await flush())||turning)return;
   if(view==='spreads'&&!await Spreads.flush())return;
   const now=today();
@@ -311,6 +339,7 @@ async function go(where,date=day,explicit=false,showSync=false){
   if(where==='day')fixedDate=explicit||date!==now;
   const changedDay=day!==date;
   if(changedDay){day=date;loadEntry()}
+  else if(where==='day'&&entry.card){compactDay=true;morningOpen=false}
   if(where==='history'&&view!=='history'){month=(fixedDate?day:now).slice(0,7);historyQuery=''}
   if(where==='library'&&view!=='library')library={q:'',group:'全部'};
   view=where;close();render();window.scrollTo(0,0);
@@ -347,9 +376,10 @@ function grid(picking=false){
     if(f.q.trim()&&cards.length===1)picker.id=cards[0].id;
     pickFoot();
   }
+  const used=new Set(picking?[]:latest().map(e=>e.card));
   $('#grid').innerHTML=cards.map(({id,title})=>{
     const label=picking?'选中':'查看';
-    return `<button class="tile" data-do="${picking?'pick':'info'}" data-id="${id}" aria-label="${label+title}" ${picking?`aria-pressed="${id===picker.id}"`:''}><span>${art(id)}</span>${title}</button>`;
+    return `<button class="tile" data-do="${picking?'pick':'info'}" data-id="${id}" aria-label="${label+title}" ${picking?`aria-pressed="${id===picker.id}"`:''}><span>${art(id)}${used.has(id)?'<i class="in-journal" title="已有记录">'+icon('BookmarkSimple',14)+'</i>':''}</span>${title}</button>`;
   }).join('')||`<div class="no-match">没有匹配的牌。${btn('clearCards','','查看全部','textbtn')}</div>`;
 }
 function orientation(rev){
@@ -357,10 +387,11 @@ function orientation(rev){
 }
 function pickFoot(){
   const c=card[picker.id];
-  $('.pick-foot').innerHTML=`<strong>${c?c.title:'请选择一张牌'}</strong>${orientation(picker.rev)}${btn('confirm','',c?'记录'+c.title:'确认记录','primary','',!c?'disabled':'')}`;
+  $('.pick-foot').innerHTML=`<strong>${c?c.title:'请选择一张牌'}</strong>${orientation(picker.rev)}${btn('confirm','',c?'记录'+c.title+' · '+pos(picker.rev):'确认记录','primary','',!c?'disabled':'')}`;
 }
 function choose(id=null,r=false,slot=null){
   picker={id:slot?id:id||entry.card,rev:(slot||id)?r:entry.reversed,q:'',group:'全部',...slot};
+  picker.manualRev=picker.rev;
   pop(slot?'选牌 · '+esc(slot.label):'选择牌面',`<div class="finds">${filterBar(picker)}</div><div class="grid" id="grid"></div><div class="pick-foot"></div>`,'picker',matchMedia('(pointer: fine)').matches?'#findCard':null);
   grid(true);
 }
@@ -377,8 +408,11 @@ function recordNotes(entry){
     </span>`:'';
   const events=field('events','Notebook','现实事件',entry.events);
   const reading=field('reflection','Feather','我的解读',entry.reflection);
-  return events||reading?`<span class="record-notes">${events}${reading}</span>`:
+  const morning=field('morning','SunHorizon','第一印象',entry.morning||'');
+  const flags=[entry.pinned?'代表记录':'',verdictLabels[entry.verdict]].filter(Boolean);
+  const notes=morning||events||reading?`<span class="record-notes">${morning}${events}${reading}</span>`:
     '<span class="record-empty">尚未填写事件和解读</span>';
+  return notes+(flags.length?'<span class="record-flags">'+flags.join(' · ')+'</span>':'');
 }
 function recordList(rows){
   return rows.map(e=>{
@@ -408,7 +442,8 @@ function showDetail(id,r){
     </div>
     <section class="symbols"><h3>${icon('Sparkle',18)}牌面象征</h3><p>${esc(m.symbol)}</p></section>
     <div class="reflect"><p class="question">${icon('Feather',19)}${esc(m.question)}</p>
-      ${view==='spreads'?Spreads.cardActions():view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
+      ${view==='spreads'?Spreads.cardActions(r):view==='library'?btn('recordCard','NotePencil','记为今日牌','primary'):btn('toNotes','PencilLine','写下解读','secondary')}</div>
+    ${Personal.link(id,r)}
     <h3 class="past-title">我的${pos(r)}记录 · ${rows.length}</h3>${recordList(rows)||'<p>还没有这个牌位的个人记录。</p>'}
   </div>`,'details');
 }
@@ -441,11 +476,15 @@ function zoom(detail=false){
 }
 function historyPage(){
   app.innerHTML=`<section class="paper index history" aria-labelledby="history-title">
-    <div class="section-top"><h1 id="history-title">日历回顾</h1><span id="total-days"></span></div>
+    <div class="section-top"><h1 id="history-title">日历回顾</h1><span id="total-days"></span>
+      ${btn('recap-open','MoonStars','查看月报','recap-open','','aria-haspopup="dialog"')}
+    </div>
     <div class="two">
       <section id="month" aria-labelledby="visible-month"></section>
       <section class="log" aria-labelledby="timeline-title">
-        ${search(historyQuery,'搜牌名、事件或解读','findText')}
+        <label class="search">${icon('MagnifyingGlass')}<input type="search" id="findText" name="findText"
+          autocomplete="off" aria-label="搜索所有日期的牌名、事件或解读" placeholder="搜牌名、事件或解读…" value="${esc(historyQuery)}"></label>
+        ${Recap.filters()}
         <div id="timeline"></div>
       </section>
     </div>
@@ -460,12 +499,13 @@ function calendar(){
   const days=[];
   for(let k=1;k<=count;k++){
     const s=month+'-'+pad(k),e=journal[s],current=s===now;
-    const name=e?`${card[e.card].title} · ${pos(e.reversed)}`:s>now?'未来日期':'暂无记录';
+    const stage=e&&Recap.stage(e);
+    const name=e?`${card[e.card].title} · ${pos(e.reversed)} · ${stage.label}`:s>now?'未来日期':'暂无记录';
     days.push(`<button type="button" data-day="${s}" data-do="date"
       class="${current?'is-today ':''}${e?'recorded':''}"
       aria-label="${format(s)} ${weekname(s)} ${name}" ${current?'aria-current="date"':''}
       ${s>now?'disabled':''} ${e?`title="${name}"`:''}>
-        <time datetime="${s}">${k}</time>${e?art(e.card,e.reversed):''}
+        <time datetime="${s}">${k}</time>${e?`<span class="day-art">${art(e.card,e.reversed)}${stage.mark}</span>`:''}
       </button>`);
   }
   $('#total-days').textContent=`共记录 ${savedDays().length} 天`;
@@ -479,7 +519,7 @@ function calendar(){
     ${[...'一二三四五六日'].map(s=>`<span>${s}</span>`).join('')}
     ${offset?`<div aria-hidden="true" style="grid-column:span ${offset}"></div>`:''}
     ${days.join('')}
-  </div>`;
+  </div>${Recap.legend()}`;
   if(focus&&['prevMonth','nextMonth','thisMonth'].includes(focus)){
     const target=$(`#month [data-do="${focus}"]`);
     (target.disabled?$('#month .today'):target).focus({preventScroll:true});
@@ -487,15 +527,19 @@ function calendar(){
 }
 function timeline(){
   const q=historyQuery.trim().toLowerCase(),term=q.replace(/[\s·]/g,'');
+  const filter=Recap.activeFilter();
   const rows=latest().filter(e=>{
-    if(!q)return e.date.startsWith(month);
+    if(!filter.accept(e))return false;
+    if(!q)return filter.crossMonth||e.date.startsWith(month);
     const c=card[e.card],o=pos(e.reversed);
-    return (term&&[c.title+o,o+c.title,c.en,c.aliases].some(t=>t.toLowerCase().replace(/\s/g,'').includes(term)))||
-      [e.events,e.reflection,e.date].some(t=>t.toLowerCase().includes(q));
+    return (term&&[c.title+o,o+c.title,c.en,c.aliases,c.id].some(t=>t.toLowerCase().replace(/\s/g,'').includes(term)))||
+      [e.morning,e.events,e.reflection,e.date,verdictLabels[e.verdict]].some(t=>t?.toLowerCase().includes(q));
   });
-  const none=`<div class="calendar-empty"><img src="moon.svg" alt="" width="106" height="62"><p>${q?'没有匹配的日记':'这个月还没有记录'}</p>
-    <small>${q?'试试其他牌名或关键词':'点选日期，就可以补记当天的牌。'}</small></div>`;
-  $('#timeline').innerHTML=`<h2 class="past-title" aria-live="polite" id="timeline-title">${q?'全部日期的搜索结果':'本月记录'}<small>${rows.length} 天</small></h2>
+  const title=filter.label?`${q||filter.crossMonth?'全部日期':'本月'} · ${filter.label}`:q?'全部日期的搜索结果':'本月记录';
+  const empty=q?'没有匹配的日记':filter.empty||'这个月还没有记录';
+  const hint=q?'试试其他牌名或关键词':filter.label?'选择「全部」查看本月记录':'点选日期，就可以补记当天的牌。';
+  const none=`<div class="calendar-empty"><img src="moon.svg" alt="" width="106" height="62"><p>${empty}</p><small>${hint}</small></div>`;
+  $('#timeline').innerHTML=`<h2 class="past-title" aria-live="polite" id="timeline-title">${title}<small>${rows.length} 天</small></h2>
     <div class="calendar-entries${rows.length===1?' single':''}">${rows.length?recordList(rows):none}</div>`;
 }
 function theme(pref){
@@ -514,14 +558,14 @@ function settings(){
     ${btn('light','Sun','晨光','','',`aria-pressed="${!dark}"`)}${btn('dark','Moon','星夜','','',`aria-pressed="${dark}"`)}</div>
     ${browserJournal?'<section id="cloud-panel" aria-live="polite">'+CloudUI.panel()+'</section>':''}
     <h3>我的记录</h3><p><span id="record-totals">${recordTotals()}</span>${storage}</p>
-    <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
-    <p class="muted">导出文件包含每日记录、牌阵和自建模板，请妥善保管。</p>`,'settings');
+    <div class="actions">${btn('export','DownloadSimple','导出日记','secondary')}${Backup.controls()}${local?btn('phone','DeviceMobile','连接手机','secondary'):''}</div>
+    <p class="muted">导出文件包含每日记录、牌阵、自建模板和个人牌意，请妥善保管。</p>`,'settings');
 }
 async function exportDiary(){
   const state=await api('state');
   const rows=Object.values(state.entries).sort((a,b)=>b.date.localeCompare(a.date)).map(e=>({...e,cardName:card[e.card].title,position:pos(e.reversed)}));
   const a=document.createElement('a');
-  const blob=new Blob([JSON.stringify({name:'晨风塔罗',entries:rows,...Spreads.exportData(state)},null,2)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({name:'晨风塔罗',schemaVersion:2,entries:rows,...Spreads.exportData(state),insights:Object.values(state.insights||{})},null,2)],{type:'application/json'});
   a.href=URL.createObjectURL(blob);a.download='晨风塔罗-'+today()+'.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
@@ -546,11 +590,12 @@ async function copyUrl(){
 function filterGrid(picking,group,clear){
   const state=picking?picker:library;
   state.group=group;
-  if(clear)state.q=$('#findCard').value='';
+  if(clear){state.q=$('#findCard').value='';if(picking)picker.rev=picker.manualRev}
   document.querySelectorAll('.filters button').forEach(b=>b.setAttribute('aria-pressed',groups[b.dataset.index]===state.group));
   grid(picking);$('#grid').scrollTop=0;
 }
 function dismiss(){
+  if(Personal.active())return Personal.dismiss();
   if(modal.classList.contains('zoom')&&modal.dataset.back==='yes'){
     const item=viewer.current();
     viewer=null;
@@ -568,6 +613,9 @@ async function act(b){
   if(day!==previous&&!b.isConnected&&(hadCard||entry.card))return;
   const {do:action,id,index,rev}=b.dataset;
   const picking=modal.classList.contains('picker');
+  if(action.startsWith('personal-'))return Personal.act(b);
+  if(action.startsWith('recap-'))return Recap.act(b);
+  if(action.startsWith('backup-'))return Backup.act(b);
   if(action.startsWith('sp-'))return Spreads.act(b);
   if(action.startsWith('cloud-'))return CloudUI.act(b);
   switch(action){
@@ -583,6 +631,29 @@ async function act(b){
       historyQuery=$('#findText').value='';calendar();timeline();break;
     }
     case 'draw':await draw();break;
+    case 'hero':compactDay=!compactDay;drawDay();window.scrollTo(0,0);break;
+    case 'am':case 'pm':case 'editMorning':
+      morningOpen=action!=='pm';
+      $('#first-look').hidden=!morningOpen;
+      $('.morning-quote').hidden=morningOpen||!entry.morning?.trim();
+      $('.morning-quote span').textContent=entry.morning?.trim()||'';
+      $('[data-do="am"]').setAttribute('aria-pressed',morningOpen);
+      $('[data-do="pm"]').setAttribute('aria-pressed',!morningOpen);
+      if(morningOpen)$('#morning').focus();
+      break;
+    case 'verdict':
+      entry.verdict=entry.verdict===b.dataset.value?'':b.dataset.value;
+      for(const tag of document.querySelectorAll('.verdict button'))tag.setAttribute('aria-pressed',tag.dataset.value===entry.verdict);
+      changed(false);await save();break;
+    case 'pin':
+      entry.pinned=!entry.pinned;b.setAttribute('aria-pressed',entry.pinned);
+      b.lastChild.textContent=entry.pinned?'已收为代表记录':'收为代表记录';
+      changed(false);await save();break;
+    case 'personalHistory':case 'personal':
+      if(await flush()){
+        Personal.open(modal.open?inspect:{id:entry.card,r:entry.reversed},modal.open);
+        if(action==='personalHistory')$('#note-examples').scrollIntoView({block:'start'});
+      }break;
     case 'reverse':
       entry.reversed=!entry.reversed;changed(false);drawDay();await save();break;
     case 'group':filterGrid(picking,groups[+index],false);break;
@@ -594,12 +665,12 @@ async function act(b){
       $('#grid [aria-pressed="true"]')?.setAttribute('aria-pressed','false');
       b.setAttribute('aria-pressed','true');pickFoot();break;
     case 'orient':
-      if(picking){picker.rev=!!+rev;pickFoot()}
-      else if(view==='spreads')await Spreads.orient(!!+rev);
+      if(picking){picker.manualRev=picker.rev=!!+rev;pickFoot()}
       else showDetail(inspect.id,!!+rev);break;
     case 'confirm':
       if(!picker.id)return;
       if(picker.place)return picker.place({card:picker.id,reversed:picker.rev});
+      if(!entry.card){compactDay=false;morningOpen=true}
       entry.card=picker.id;entry.reversed=picker.rev;changed(false);close();drawDay();
       if(await save())memo(`已记录「${card[entry.card].title} · ${pos(entry.reversed)}」`);break;
     case 'detail':showDetail(entry.card,entry.reversed);break;
@@ -620,7 +691,7 @@ async function act(b){
       finally{b.disabled=false}
       break;
     case 'copyUrl':await copyUrl();break;
-    case 'syncSettings':case 'settings':if(await flush()&&await Spreads.flush())settings();break;
+    case 'recoverDay':case 'syncSettings':case 'settings':if(await flush()&&await Spreads.flush())settings();break;
     case 'dark':case 'light':theme(action);settings();break;
     case 'export':await exportDiary();break;
     case 'extras':
@@ -655,14 +726,16 @@ modal.addEventListener('click',e=>{
   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();
 });
 document.addEventListener('compositionstart',()=>composing=true);
-document.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('#events,#reflection'))changed()});
+document.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('#events,#reflection,#morning'))changed()});
 document.addEventListener('input',({target:t})=>{
-  if(t.matches('#events,#reflection')){entry[t.id]=t.value;changed();return}
+  if(t.matches('#events,#reflection,#morning')){entry[t.id]=t.value;
+    if(t.id==='morning')$('.verdict legend span').textContent=t.value.trim()?'和早晨的想法相比':'和这张牌的呼应';
+    changed();return}
   if(t.id==='findText'){historyQuery=t.value;timeline()}
   if(t.id==='findCard'){
     const picking=modal.classList.contains('picker');
     (picking?picker:library).q=t.value;
-    if(picking&&/(逆位|正位)/.test(t.value)){picker.rev=t.value.includes('逆位');pickFoot()}
+    if(picking)picker.rev=/(逆位|正位)/.test(t.value)?t.value.includes('逆位'):picker.manualRev;
     grid(picking);$('#grid').scrollTop=0;
   }
 });
@@ -716,7 +789,7 @@ async function refresh(){
     const data=await api('state');
     if(seq!==editSeq||editing())return;
     Spreads.update(data);
-    const old=journal; journal=data.entries;phoneUrl=data.phoneUrl;
+    const old=journal; journal=data.entries;insights=data.insights||{};phoneUrl=data.phoneUrl;
     const totals=$('#record-totals');
     if(totals)totals.textContent=recordTotals();
     const changed=journal[day]?.rev!==old[day]?.rev;
@@ -727,8 +800,8 @@ async function refresh(){
       memo('已载入另一端的修改');
     }else if(view==='history'&&JSON.stringify(journal)!==JSON.stringify(old)){
       calendar();timeline();
-    }else if(view==='library'){
-      $('.section-top span').textContent=new Set(latest().map(e=>e.card)).size+' / 78 张有记录';
+    }else if(view==='library'&&JSON.stringify(journal)!==JSON.stringify(old)){
+      grid();$('.section-top span').textContent=new Set(latest().map(e=>e.card)).size+' / 78 张有记录';
     }
   }catch{}finally{refreshing=false}
 }
@@ -739,7 +812,7 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('focus',refresh);
 window.addEventListener('pageshow',e=>{if(e.persisted)refresh()});
 window.addEventListener('beforeunload',e=>{
-  if(ready&&(dirty()||Spreads.pending())){keepDraft();e.preventDefault();e.returnValue=''}
+  if(ready&&(dirty()||Spreads.pending()||Personal.pending())){keepDraft();e.preventDefault();e.returnValue=''}
 });
 function route(){
   const dest=location.hash.slice(1);
@@ -765,7 +838,7 @@ async function start(){
       if(err.storageTimeout)return api('state');
       throw err;
     });
-    journal=state.entries;local=state.local;phoneUrl=state.phoneUrl;
+    journal=state.entries;insights=state.insights||{};local=state.local;phoneUrl=state.phoneUrl;
     Cloud.start();
     let showSync;
     Spreads.update(state);ready=true;[view,day,fixedDate=false,showSync]=route();

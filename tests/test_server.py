@@ -21,6 +21,11 @@ NEW = dict(card='M07', reversed=False, events='', reflection='', rev=0)
 ITEM_ID = '0123456789abcdef' * 2
 SPREAD = '/api/spreads/' + ITEM_ID
 TEMPLATE = '/api/templates/' + ITEM_ID
+INSIGHT = '/api/insights/M08-0'
+NOTE = dict(rev=0, summary='个人理解', keywords='观察、耐心')
+PREVIEW = '/api/backup/preview'
+IMPORT = '/api/backup/import'
+SNAPSHOT = '/api/backup/previous'
 SLOT = dict(label='过去', x=0, y=0)
 LAYOUT = dict(name='时间线', positions=[SLOT, dict(label='现在', x=6, y=6)])
 CARD = dict(card='M00', reversed=False)
@@ -119,13 +124,104 @@ class JournalTests(unittest.TestCase):
                 conn.executemany('INSERT INTO revisions VALUES (?,?,?,?)', rows)
                 conn.execute('PRAGMA user_version=1')
             journal = server.Journal(directory)
-            self.assertEqual(journal.state(), dict(entries={TODAY: latest}, spreads={}, templates={}))
+            self.assertEqual(journal.state(), dict(entries={TODAY: latest}, spreads={}, templates={}, insights={}))
             reading = journal.save_spread_item('spreads', ITEM_ID, READING)
             self.assertEqual(server.Journal(directory).state()['spreads'], {ITEM_ID: reading})
             with closing(sqlite3.connect(path)) as conn:
                 self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0], 2)
                 self.assertEqual(conn.execute('SELECT * FROM revisions ORDER BY rev').fetchall(), rows)
             self.assertEqual(journal.save(TODAY, dict(latest, reflection='继续写'))['rev'], 4)
+
+    def test_daily_and_insight_fields(self):
+        first = self.api()['entries'][TODAY]
+        empty = dict(morning='', verdict='', pinned=False)
+        self.assertEqual(self.api(DAY, 'PUT', dict(first, **empty)), first)
+        saved = self.api(DAY, 'PUT', dict(first, morning='先观察', verdict='match', pinned=True))
+        self.assertEqual(saved['rev'], 2)
+        self.assertEqual(self.api(DAY, 'PUT', saved), saved)
+        self.assertEqual(self.api(DAY, 'PUT', first, expected=409)['current'], saved)
+        for changes in [dict(morning='字' * 10001), dict(morning=None), dict(verdict='other'),
+                        dict(verdict=False), dict(pinned=1)]:
+            self.api(DAY, 'PUT', dict(saved, **changes), expected=400)
+        cleared = self.api(DAY, 'PUT', dict(saved, **empty))
+        self.assertEqual(cleared['rev'], 3)
+        self.assertTrue(set(cleared).isdisjoint(empty))
+        for item in ('M22-1', 'M08-2', 'S00-1', 'W15-0', 'C14', ITEM_ID):
+            self.api('/api/insights/' + item, 'PUT', NOTE, expected=404)
+        for changes in [dict(id='M08-1'), dict(keywords='字' * 201), dict(summary='字' * 10001),
+                        dict(keywords=None), dict(summary=True)]:
+            self.api(INSIGHT, 'PUT', dict(NOTE, **changes), expected=400)
+        note = self.api(INSIGHT, 'PUT', NOTE)
+        self.assertEqual(self.api(INSIGHT, 'PUT', note), note)
+        self.assertEqual(self.api(INSIGHT, 'PUT', NOTE, expected=409)['current'], note)
+        reverse = self.api('/api/insights/C14-1', 'PUT', NOTE)
+        self.assertEqual(server.Journal(self.service.directory).state()['insights'],
+                         {'M08-0': note, 'C14-1': reverse})
+        self.assertTrue(self.api(INSIGHT, 'DELETE', note)['deleted'])
+        self.assertEqual(self.api()['insights'], {'C14-1': reverse})
+
+    def test_preview_and_import(self):
+        self.assertIsNone(self.api(SNAPSHOT))
+        self.assertFalse(self.api('/api/backup/available'))
+        old = self.api()['entries'][TODAY]
+        legacy = dict(name='晨风塔罗', entries=[dict(old, cardName='战车', position='正位')])
+        self.assertEqual(self.api(PREVIEW, 'POST', legacy)[0]['status'], 'same')
+        self.api(IMPORT, 'POST', legacy, expected=409)
+        self.api(INSIGHT, 'PUT', NOTE)
+        self.api(INSIGHT, 'DELETE', {'rev': 1})
+        second = dict(old, date='2024-05-11', rev=812, pinned=True, verdict='miss', morning='早晨')
+        data = dict(name='晨风塔罗', schemaVersion=2, entries=[second],
+                    spreads=[dict(READING, id=ITEM_ID)], templates=[dict(LAYOUT, id=ITEM_ID)],
+                    insights=[dict(NOTE, id='C14-1')])
+        mixed = dict(data, entries=[dict(old, events='有差异'), second], insights=[dict(NOTE, id='M08-0')])
+        before = self.api()
+        preview = self.api(PREVIEW, 'POST', mixed)
+        self.assertEqual([r['status'] for r in preview], ['different', 'add', 'add', 'add', 'deleted'])
+        self.assertEqual(before, self.api())
+        self.api(IMPORT, 'POST', dict(data, insights=mixed['insights']), expected=409)
+        self.assertEqual(before, self.api())
+        self.assertIsNone(self.api(SNAPSHOT))
+        self.assertEqual(self.api(IMPORT, 'POST', data)['count'], 4)
+        state = self.api()
+        fresh = state['entries'][second['date']]
+        self.assertEqual(state['entries'][TODAY], old)
+        self.assertEqual(fresh['rev'], 1)
+        self.assertEqual(fresh['morning'], '早晨')
+        self.assertEqual(fresh['verdict'], 'miss')
+        self.assertTrue(fresh['pinned'])
+        self.assertEqual(state['insights']['C14-1']['summary'], NOTE['summary'])
+        self.assertTrue(all(r['status'] == 'same' for r in self.api(PREVIEW, 'POST', data)))
+        prior = self.api(SNAPSHOT)
+        self.assertTrue(self.api('/api/backup/available'))
+        self.assertEqual(prior['entries'], [old])
+        self.assertEqual(prior['insights'], [])
+        self.assertEqual(self.api(PREVIEW, 'POST', prior)[0]['status'], 'same')
+        self.api(IMPORT, 'POST', data, expected=409)
+        self.assertEqual(self.api(SNAPSHOT), prior)
+        self.assertEqual(state, self.api())
+
+    def test_import_validation_and_rollback(self):
+        row = dict(NEW, date='2024-05-11')
+        data = dict(name='晨风塔罗', entries=[row])
+        for update in [dict(name='other'), dict(schemaVersion=3), dict(schemaVersion=True),
+                       dict(entries=[row, row]), dict(entries=[dict(row, deleted=True)]),
+                       dict(entries=[dict(row, date='2024-02-30')]), dict(insights=[dict(NOTE, id='C00-0')]),
+                       dict(templates=False), dict(spreads=[dict(READING, id=ITEM_ID, cards=[])])]:
+            for path in (PREVIEW, IMPORT):
+                self.api(path, 'POST', dict(data, **update), expected=400)
+        self.assertEqual(self.api(PREVIEW, 'POST', data)[0]['status'], 'add')
+        # Simulate a second editor adding and then deleting that date after preview.
+        path = '/api/entries/' + row['date']
+        saved = self.api(path, 'PUT', row)
+        self.api(path, 'DELETE', saved)
+        self.api(IMPORT, 'POST', data, expected=409)
+        self.assertEqual(self.api(PREVIEW, 'POST', data)[0]['status'], 'deleted')
+        before = self.api()
+        with patch.object(server.Journal, '_append_item', side_effect=sqlite3.OperationalError()):
+            self.api(IMPORT, 'POST', dict(data, entries=[dict(row, date='2024-05-12')],
+                                          insights=[dict(NOTE, id='M08-0')]), expected=503)
+        self.assertEqual(self.api(), before)
+        self.assertIsNone(self.api(SNAPSHOT))
 
     def test_spreads_keep_snapshot_and_versions(self):
         original = self.api()
@@ -234,6 +330,9 @@ class JournalTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertFalse(remote['local'])
             self.assertIsNone(remote['phoneUrl'])
+            self.assertEqual(request(phone, SNAPSHOT, headers=auth)[0], 403)
+            for target in (PREVIEW, IMPORT):
+                self.assertEqual(request(phone, target, 'POST', {}, auth)[0], 403)
             self.assertEqual(request(phone, '/api/lan', 'POST', dict(enabled=False), auth)[0], 403)
             status, _, _ = request(phone, DAY, 'PUT', dict(NEW, rev=1, events='手机修改'), auth)
             self.assertEqual(status, 200)

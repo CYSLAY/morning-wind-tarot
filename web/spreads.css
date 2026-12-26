@@ -2,6 +2,12 @@
 #sp-list{max-width:896px;padding-bottom:15px}
 #sp-list .section-top{border-bottom:1px solid var(--rule);padding-bottom:22px;margin:0;gap:15px;justify-content:flex-start}
 #sp-list .primary{margin-left:auto}
+.sp-filters{display:flex;align-items:center;gap:12px;margin:20px 0 4px}
+.sp-filters .search{min-width:0;flex:1}
+.sp-filters button{height:45px;font-size:14px;padding-inline:16px}
+.sp-filters button[aria-pressed=true]{color:var(--white);background:var(--btn);border-color:var(--btn)}
+.sp-no-results{text-align:center;padding:54px 0;color:var(--sub)}
+.sp-no-results button{min-height:44px;margin-top:4px;font-size:14px}
 .sp-entry{display:flex;gap:clamp(16px,3vw,34px);width:100%;padding:23px 0;line-height:1.55;text-align:left;scroll-margin-bottom:84px}
 .sp-entry+.sp-entry{border-top:1px solid var(--rule)}
 .sp-entry-text{flex:1;min-width:0}
@@ -29,6 +35,11 @@
  #sp-list .section-top{padding-bottom:16px;gap:10px}
  #sp-list .section-top h1{font-size:24px}
  #sp-list .primary{font-size:14px;height:40px;padding:0 14px;gap:5px}
+ .sp-filters{margin:15px 0 3px;gap:8px}
+ .sp-filters .search{padding-inline:10px;gap:6px}
+ .sp-filters .glyph{width:17px}
+ .sp-filters button{padding-inline:11px;font-size:13px}
+ #sp-search::placeholder{font-size:13px}
  .sp-entry{gap:13px;padding:17px 0}
  .sp-entry time,.sp-summary{font-size:12px}
  .sp-summary{column-gap:8px}
@@ -40,6 +51,8 @@
 }
 @media(max-width:360px){
  #sp-list .section-top span{display:none}
+ .sp-filters .glyph{display:none}
+ #sp-search::placeholder{font-size:12px}
  .sp-entry{gap:9px}
 }
 /* 星夜桌面与手帐 */
@@ -69,6 +82,9 @@
 .sp-title{font:700 29px/1.42 var(--serif);letter-spacing:.07em;gap:9px;min-width:0;max-width:74%;color:#ffefcd}
 .sp-title span{overflow-wrap:anywhere}
 .sp-title .glyph,.sp-title:hover,.sp-hint .glyph{color:var(--cream)}
+.sp-controls{display:flex;align-items:center;justify-content:center;gap:18px}
+.sp-view{font-size:14px;color:var(--cream);min-height:44px;gap:6px}
+.sp-view .glyph{width:18px}
 .sp-modes{display:inline-flex;padding:4px;background:#0d142fc9;border:1px solid #e4daff3b;border-radius:30px;gap:3px}
 .sp-modes button{font-size:14px;height:36px;color:#e5e4f4;padding:0 19px;border-radius:24px;gap:6px}
 .sp-modes button .glyph{width:18px}
@@ -101,6 +117,25 @@
 .compact .sp-position{font:13px/20px var(--sans);margin-top:5px;letter-spacing:0}
 .compact .sp-position b{position:absolute;top:-5px;left:max(-2px,calc((100% - var(--limit)) / 2 - 3px));font-size:13px;background:#13203c;border:1px solid #ebce98;border-radius:50%;width:21px;height:21px;line-height:19px}
 .sp-field:has(.compact){margin:26px auto 20px}
+.sp-field:has(.sp-positions){margin:18px auto 15px}
+.sp-field:has(.sp-positions):before{display:none}
+.sp-positions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sp-positions .sp-slot{
+ display:grid;grid-template-columns:35px minmax(0,1fr) 18px;align-items:center;
+ padding:10px 12px;gap:3px 13px;text-align:left;border-radius:13px;
+ background:#0b132dbc;border:1px solid #c6cff533;align-self:stretch
+}
+.sp-positions .sp-slot:hover{border-color:#efcf9680}
+.sp-positions .sp-card{grid-row:1/3;box-shadow:0 2px 9px #04081875}
+.sp-positions .sp-position,.sp-positions .sp-name{
+ position:static;white-space:normal;overflow-wrap:anywhere;letter-spacing:.02em;
+ width:auto;text-shadow:none;font-size:15px;line-height:1.45
+}
+.sp-positions .sp-position{align-self:end;margin:0;color:#c8cfe4;font:14px/1.5 var(--sans)}
+.sp-positions .sp-position b{font-size:16px}
+.sp-positions .sp-name{align-self:start;color:var(--cream)}
+.sp-positions .is-up .sp-name{color:#fff3dc;font-weight:500;font-size:16px}
+.sp-positions .glyph{grid-column:3;grid-row:1/3;color:var(--cream)}
 .sp-dialog[open]{width:min(550px,95vw)}
 .sp-dialog h3{font:600 14px var(--sans);color:var(--gold);margin:22px 0 6px}
 .sp-dialog .secondary{width:100%}
@@ -129,7 +164,8 @@
 #sp-labels{min-width:0;overflow:auto;max-height:314px;padding:3px 6px}
 #sp-labels label{display:flex;align-items:center;gap:9px;margin-bottom:7px}
 #sp-labels b{font:18px var(--latin);min-width:18px;color:var(--gold)}
-.sp-adjust{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.sp-adjust{gap:8px;flex-wrap:wrap;justify-content:flex-start;width:100%}
+.sp-adjust>span{flex-basis:100%;color:var(--sub);font-size:14px;line-height:1.6}
 .reflect:has(.sp-adjust){flex-direction:column;align-items:start}
 .reflect .sp-adjust button{padding-inline:11px}
 .sp-adjust .glyph{width:17px}
@@ -163,6 +199,10 @@
  .sp-table{padding:16px 15px 21px}
  .sp-heading{margin-bottom:10px}
  .sp-title{font-size:23px;min-height:37px}
+ .sp-controls{gap:14px}
+ .sp-view{font-size:13px}
+ .sp-positions{grid-template-columns:minmax(0,1fr);gap:7px}
+ .sp-positions .sp-slot{padding:8px 12px}
  .sp-modes button{padding:0 16px;font-size:13px;height:33px}
  .sp-board{column-gap:min(var(--g),3vw)}
  .sp-field{margin:24px auto 3px;max-width:470px}
@@ -192,6 +232,8 @@
  .sp-time{gap:6px}
  .sp-hint{gap:4px}
  .sp-modes button{padding:0 12px}
+ .sp-controls{gap:10px}
+ .sp-view .glyph{display:none}
  .sp-name{font-size:11px}
  .sp-slot:not(.compact .sp-slot) .sp-position{font-size:13px}
  .reflect .sp-adjust button{padding:0 7px}

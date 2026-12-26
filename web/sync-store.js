@@ -6,19 +6,27 @@ const SyncStore = (() => {
   const assert=(ok,msg='记录已变化，请重新同步后再核对。')=>{
     if(!ok)throw Object.assign(new Error(msg),{safe:true});
   };
-  const hasKey=k=>typeof k==='string'&&/^(entries\/\d{4}-\d{2}-\d{2}|(spreads|templates)\/[0-9a-f]{32})$/.test(k);
+  const hasKey=k=>typeof k==='string'&&/^(entries\/\d{4}-\d{2}-\d{2}|(spreads|templates)\/[0-9a-f]{32}|insights\/(?:M(?:[01]\d|2[01])|[WCSP](?:0[1-9]|1[0-4]))-[01])$/.test(k);
+  const validText=(v,max)=>typeof v==='string'&&Array.from(v).length<=max&&!/[\u0000\uD800-\uDFFF]/u.test(v);
   function normalize(key,data){
     assert(hasKey(key),'记录编号有误，已停止同步。');
     if(data===null)return null;
     assert(data&&typeof data==='object','收到无法识别的记录，已停止同步。');
     const [kind,id]=key.split('/');
-    if(kind==='spreads')return journal.spread(data);
-    if(kind==='templates')return journal.layout(data);
-    const {card:code,reversed,events,reflection}=data;
+    if(kind==='spreads')return journalStorage.spread(data);
+    if(kind==='templates')return journalStorage.layout(data);
+    if(kind==='insights'){
+      const {summary,keywords}=data;
+      assert(validText(summary,10000)&&validText(keywords,200),'个人牌意内容或字数有误。');
+      return {summary,keywords};
+    }
+    const {card:code,reversed,events,reflection,morning='',verdict='',pinned=false}=data;
     assert(!id.startsWith('0000')&&Number.isFinite(Date.parse(id))&&new Date(id).toISOString().slice(0,10)===id
       &&typeof code==='string'&&Object.hasOwn(card,code)&&typeof reversed==='boolean'
-      &&typeof events==='string'&&typeof reflection==='string','每日记录格式异常，已暂停合并。');
-    return {card:code,reversed,events,reflection};
+      &&validText(events,50000)&&validText(reflection,50000)&&validText(morning,10000)
+      &&['','match','unclear','miss'].includes(verdict)&&typeof pinned==='boolean','每日记录格式异常，已暂停合并。');
+    // Empty optional fields must compare equal to records from earlier versions.
+    return {card:code,reversed,events,reflection,...morning&&{morning},...verdict&&{verdict},...pinned&&{pinned}};
   }
   function parse(row){
     assert(hasKey(row?.key)&&Number.isSafeInteger(row.rev)&&row.rev>0&&Number.isFinite(Date.parse(row.at)),
@@ -99,7 +107,7 @@ const SyncStore = (() => {
                   tx.objectStore(store).put({...address,rev:acknowledged,updatedAt:at,...(value||{deleted:true})});
                 }
                 if(current!==localRev)stale=true;
-                bases.set(key,{key,rev,localRev:acknowledged});
+                bases.set(key,{key,rev,localRev:acknowledged,...kind==='entries'&&{reviewAware:true}});
               }
               if(!--remaining){
                 meta.put([...bases.values()],'bases');
@@ -111,5 +119,5 @@ const SyncStore = (() => {
       });
     });
   }
-  return {assert,parse,binding,checkOwner,snapshot,commit,backup,archive,archived};
+  return {assert,hasKey,normalize,parse,binding,checkOwner,snapshot,commit,backup,archive,archived};
 })();

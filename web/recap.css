@@ -1,0 +1,116 @@
+/* 月度复盘。沿用日历的主题变量、牌图和日记行。 */
+.recap[open] {
+  --inset:clamp(17px,3.4vw,32px);--cool:#28626b;
+  width:min(94vw,742px);padding:0 var(--inset) var(--inset);
+  max-height:92vh;max-height:92dvh;font-variant-numeric:tabular-nums;
+}
+.dark .recap[open] {--cool:#a8ceed}
+.recap [hidden] {display:none}
+.recap .modal-top {
+  position:sticky;z-index:1;top:0;min-height:76px;padding-block:12px;
+  margin:0 calc(-1 * var(--inset));padding-inline:var(--inset);
+  background:var(--sheet) var(--paper-texture);border-bottom:1px solid var(--rule)
+}
+.recap .modal-top h2 {font-size:23px;letter-spacing:.05em}
+.recap .round {margin:0}
+.recap .modal-top button[data-do=close] {margin-right:-8px;color:var(--sub)}
+.recap-nav {display:flex;align-items:center;gap:4px;margin-left:auto}
+.recap-nav time {font-size:16px;min-width:6em;text-align:center;white-space:nowrap}
+.recap-back {font-size:14px;margin-left:auto;color:var(--gold);gap:4px;min-height:40px}
+.recap-back:hover {text-decoration:underline}
+.recap button {scroll-margin:85px 0 20px}
+.recap button:focus-visible,.recap summary:focus-visible {outline-offset:1px}
+.recap p {font-size:13px;line-height:1.65;text-wrap:pretty}
+.recap h3 {font:700 19px/1.5 var(--serif);letter-spacing:.035em;margin-bottom:10px}
+.recap h3 small {font:400 13px var(--sans);letter-spacing:normal;margin-left:10px;color:var(--sub)}
+.recap button:disabled:not(.round) {opacity:1;color:var(--sub)}
+.recap [data-metric] {border-radius:9px;min-width:0}
+.recap [data-metric]:enabled:hover {background:var(--wash);color:var(--gold)}
+.recap-totals,.recap-verdicts {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.recap-totals {
+  padding:14px 0 12px;position:relative;
+  background:radial-gradient(ellipse closest-side,color-mix(in srgb,var(--gold) 8%,transparent),transparent)
+}
+.recap-count {flex-direction:column;gap:4px;padding-block:7px;position:relative}
+.recap-count+.recap-count::before {
+  content:"";position:absolute;left:0;top:20%;height:60%;width:1px;
+  background:linear-gradient(transparent,var(--rule) 30%,var(--rule) 70%,transparent)
+}
+.recap-count span {color:var(--sub);font-size:14px;letter-spacing:.05em}
+.recap-count strong {font:500 39px/1.2 var(--latin)}
+.recap-count:not(:disabled) strong {color:var(--gold)}
+.recap-count small {font:400 13px var(--sans);color:var(--sub)}
+.recap-verdicts {
+  border-block:1px solid var(--rule);padding-block:4px;
+  font-size:14px;color:var(--sub)
+}
+.recap-verdict {gap:8px;min-height:38px}
+.recap-verdict strong {font-size:17px;font-weight:500;color:var(--ink)}
+.recap-caption {margin-top:10px;text-align:center}
+.recap-columns {
+  display:grid;grid-template-columns:1fr 1fr;gap:var(--inset);
+  margin-top:25px
+}
+.recap-columns>div {min-width:0}
+.recap-columns>div+div {border-left:1px solid var(--rule);padding-left:var(--inset)}
+.recap-columns section+section {margin-top:24px}
+.recap-columns section>p {margin-top:10px}
+.recap .recap-none {font-size:14px;color:var(--ink)}
+.recap-card {
+  width:100%;text-align:left;gap:14px;padding:8px 5px;
+  justify-content:flex-start;color:var(--ink)
+}
+.recap-card .art {width:42px;flex:none;border-radius:6.55%/3.5%;box-shadow:0 4px 12px #0002}
+.recap-card span {flex:1;min-width:0}
+.recap-card strong {display:block;font:700 18px/1.5 var(--serif)}
+.recap-card small {display:block;color:var(--sub);font-size:13px;margin-top:4px}
+.recap-card b,.recap-tag b {font-size:14px;font-weight:500;color:var(--gold);white-space:nowrap}
+.recap-card .glyph {color:var(--sub)}
+.recap-tags {display:flex;gap:8px;flex-wrap:wrap}
+.recap-tag {font-size:14px;padding:7px 12px;min-height:38px;background:var(--soft);overflow-wrap:anywhere}
+.recap-tag b {font-size:13px}
+.recap summary {cursor:pointer;color:var(--gold);font-size:14px;padding-block:10px;scroll-margin:85px 0 0}
+.recap summary:hover {text-decoration:underline}
+.recap-bar {
+  display:grid;grid-template-columns:4.4em minmax(24px,1fr) 3em 3.7em;
+  gap:6px;width:100%;font-size:14px;text-align:right;min-height:38px
+}
+.recap-bar span {text-align:left}
+.recap-bar i {height:5px;background:var(--soft);border-radius:4px}
+.recap-bar b {display:block;height:100%;border-radius:inherit;background:var(--gold)}
+.recap-bar[data-metric=reversed] b {background:var(--cool)}
+.recap-bar strong {font-weight:500}
+.recap-bar small {color:var(--sub);font-size:13px}
+.recap-empty {text-align:center;padding:34px 0 22px}
+.recap-empty img {display:block;margin:0 auto 18px}
+.dark .recap-empty img {filter:brightness(1.45) saturate(.8)}
+#recap-detail {max-width:570px;margin:18px auto 0}
+#recap-detail h3 {margin-top:4px;border-bottom:1px solid var(--rule);padding-bottom:12px;margin-bottom:0}
+#recap-detail .record {border-radius:0}
+#recap-detail .record:focus-visible {outline-offset:-2px}
+@media (max-width:680px) {
+  .recap[open] {width:min(96vw,520px);--inset:clamp(15px,5vw,25px)}
+  .recap .modal-top {min-height:60px;padding-block:8px;gap:6px}
+  .recap .modal-top h2 {font-size:19px}
+  .recap-nav {gap:0}
+  .recap-nav time {font-size:15px;min-width:5.8em}
+  .recap-columns {grid-template-columns:minmax(0,1fr);gap:22px;margin-top:22px}
+  .recap-columns>div+div {border-left:0;padding-left:0;border-top:1px solid var(--rule);padding-top:20px}
+  .recap-columns section+section {margin-top:20px}
+  .recap-totals {padding:8px 0}
+  .recap-count strong {font-size:34px}
+  .recap-verdict {font-size:13px;gap:6px}
+  .recap .recap-caption {font-size:12px}
+  .recap .recap-bar,.recap-tag {min-height:40px}
+}
+@media (max-width:350px) {
+  .recap .modal-top h2 {font-size:17px;letter-spacing:0}
+  .recap .round {width:33px}
+  .recap-nav time {font-size:14px}
+  .recap-nav .round {width:30px}
+  .recap-card {gap:9px}
+  .recap-card strong {font-size:17px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .recap button,.history button {transition:none}
+}

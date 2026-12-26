@@ -118,6 +118,43 @@ async function test(db) {
   }
   assert.deepEqual((await history(spread)).map(row=>row.rev),Array.from({length:50},(_,i)=>52-i));
   assert.equal((await pull()).length,3);
+  const originals=await pull(), prior=await history(day);
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync(path.resolve(__dirname,
+    '../supabase/migrations/20261226000200_review_insights.sql'),'utf8'));
+  const all=()=>get('select mw_pull_v2() as data');
+  const write=(k,r,v)=>get('select mw_put_v2($1,$2,$3::jsonb) as data',[k,r,JSON.stringify(v)]);
+  await db.exec('set role anon');
+  await denied(all);
+  await denied(write(day,4,entry));
+  await db.exec('set role authenticated');
+  await login(other);
+  await denied(all);
+  await denied(write(day,4,entry));
+  await login(owner);
+  await denied(get("select mw_private.valid('entries/2028-02-29',null) as data"));
+  assert.deepEqual(await all(),originals);
+  assert.deepEqual(await history(day),prior);
+  const expanded={...entry,morning:'清晨',verdict:'unclear',pinned:true};
+  const newDay=await write(day,4,expanded);
+  assert.equal(newDay.row.rev,5);
+  await invalid(put(day,5,entry));
+  await invalid(put(day,5,null));
+  assert.deepEqual((await pull())[0].value,entry);
+  const notes={summary:'留意感受',keywords:'直觉'}, key='insights/M18-1';
+  for(const [k,v] of [[day,{...entry,morning:1}],[day,{...entry,verdict:'no'}],
+      [day,{...entry,pinned:'false'}],[day,{...entry,morning:'a'.repeat(10001)}],
+      [key,{...notes,extra:'x'}],[key,{...notes,keywords:'a'.repeat(201)}],
+      ['insights/P15-0',notes],['insights/M22-1',notes],['insights/C00-0',notes],
+      ['insights/M18-2',notes]])await invalid(write(k,0,v));
+  const captured=await write(key,0,notes);
+  assert.deepEqual(await history(key),[captured.row]);
+  assert.deepEqual(await write(key,0,{...notes,summary:'修改'}),{ok:false,row:captured.row});
+  assert.equal((await pull()).length,3);
+  assert.deepEqual((await all()).slice(0,2),[newDay.row,captured.row]);
+  assert.deepEqual((await write(day,5,entry)).row.value,entry);
+  assert.deepEqual((await history(day)).slice(1),[newDay.row,...prior]);
+  assert.equal((await write(key,1,null)).row.value,null);
   await db.exec(`reset role; delete from auth.identities where user_id='${owner}'; set role authenticated;`);
   await denied(pull);
   await denied(put(day,4,null));

@@ -117,7 +117,7 @@ const Cloud = (() => {
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
     try{
       const payload=JSON.stringify(body);
-      const r=await fetch(config.url+'/rest/v1/rpc/mw_'+name,{method:'POST',cache:'no-store',credentials:'omit',
+      const r=await fetch(config.url+'/rest/v1/rpc/mw_'+name+(name==='history'?'':'_v2'),{method:'POST',cache:'no-store',credentials:'omit',
         keepalive:name==='put'&&payload.length<16000,
         referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal,
         headers:{'Content-Type':'application/json',apikey:config.key,Authorization:'Bearer '+session.access_token},
@@ -191,16 +191,21 @@ const Cloud = (() => {
     for(const key of new Set([...rows.keys(),...cloud.keys()])){
       const l=rows.get(key),r=cloud.get(key),base=bases.get(key);
       const change={localRev:l?.rev||0,baseRev:base?.rev||0};
+      // A v1 browser may have acknowledged this revision without ever seeing
+      // the review fields. Never upload that partial view over an extended day.
+      const legacy=key.startsWith('entries/')&&base&&!base.reviewAware;
+      const extended=legacy&&r?.value&&(r.value.morning||r.value.verdict||r.value.pinned);
       if(!r){
         // A deletion predating enrollment is not an instruction to delete elsewhere.
         if(l.value!==null)uploads.push({key,l,change});
       }else if(!l){
         pending.push({...change,remote:r,download:true});
       }else if(equal(l.value,r.value)){
-        if(l.rev!==base?.localRev||r.rev!==base.rev)pending.push({...change,remote:r});
-      }else if(l.rev===base?.localRev&&r.rev>base.rev){
+        if(legacy||l.rev!==base?.localRev||r.rev!==base.rev)pending.push({...change,remote:r});
+      }else if(l.rev===base?.localRev&&(r.rev>base.rev||extended&&r.rev===base.rev&&
+          ['card','reversed','events','reflection'].every(k=>l.value?.[k]===r.value[k]))){
         pending.push({...change,remote:r,download:true});
-      }else if(r.rev===base?.rev&&l.rev>base.localRev){
+      }else if(!extended&&r.rev===base?.rev&&l.rev>base.localRev){
         uploads.push({key,l,change});
       }else review.push({key,l,r,change});
     }
@@ -243,12 +248,14 @@ const Cloud = (() => {
       ]);
     }catch{}finally{clearTimeout(timer)}
   }
-  function dayStatus(entry){
+  const dayStatus=entry=>itemStatus('entries/'+entry.date,entry);
+  function itemStatus(key,entry){
     if(!enabled&&!enrolling)return starting?'正在核对…':'仅存本机';
-    const key='entries/'+entry.date;
     if(conflicts.some(c=>c.key===key))return '两端待核对';
     const saved=remote.get(key)?.value;
-    if(verified&&!error&&saved&&['card','reversed','events','reflection'].every(k=>saved[k]===entry[k]))return '已同步';
+    if(!error&&saved&&entry){
+      try{if(equal(saved,SyncStore.normalize(key,entry)))return '已同步'}catch{}
+    }
     return '已存本机，待同步';
   }
   function schedule(ms=1300){
@@ -327,6 +334,6 @@ const Cloud = (() => {
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule(200);else if(dirtyCloud&&auto)sync()});
     setInterval(()=>{if((enabled||enrolling)&&auto&&!document.hidden&&navigator.onLine&&!running)sync()},15000);
   }
-  return {start,status:current,dayStatus,waitForIncoming,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
+  return {start,status:current,dayStatus,itemStatus,waitForIncoming,checkLogin,login,logout,toggle,sync,versions,resolve,restore,
     conflicts:()=>conflicts,rows:()=>[...remote.values()]};
 })();

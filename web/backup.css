@@ -1,0 +1,18 @@
+.settings .backup-previous{color:var(--gold);font-size:14px;min-height:40px}
+.settings .backup-previous[hidden]{display:none}
+.backup{width:min(510px,94vw)}
+.backup p{font-size:14px;line-height:1.8;color:var(--sub)}
+.backup strong,.backup td:first-of-type{color:var(--gold);font-weight:600}
+.backup table{width:100%;font-size:14px;margin:17px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.backup th,.backup td{padding:10px 2px;text-align:center;border-bottom:1px solid var(--rule);font-weight:400}
+.backup th:first-child{text-align:left}
+.backup thead{background:var(--wash);color:var(--sub);font-size:13px}
+.backup details{font-size:14px;border-bottom:1px solid var(--rule)}
+.backup summary{cursor:pointer;padding:12px 0;color:var(--accent)}
+.backup ul{list-style:none;margin:0 0 10px;padding:0 12px;max-height:24vh;overflow:auto;overscroll-behavior:contain}
+.backup li{overflow-wrap:anywhere;line-height:1.6;padding:5px 0}
+.backup .muted{font-size:13px}
+@media(max-width:380px){
+  .backup th,.backup td{font-size:12px;padding:9px 1px}
+  .backup .actions button,.settings .actions [data-do^=backup-].secondary{padding-inline:11px}
+}

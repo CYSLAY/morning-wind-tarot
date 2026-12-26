@@ -1,0 +1,115 @@
+/* Reading and writing share a page. Reduce the art only on a return visit. */
+.datebar .pager .round:last-child{margin-right:0}
+.recover-day{font-size:14px;min-height:40px;color:var(--sub);margin-top:12px}
+.recover-day:hover,.markers button:hover,.toggle-hero:hover{color:var(--gold)}
+#cloud-panel .mw-recover{font-size:13px;margin:0}
+.in-journal{color:#efcf95;position:absolute;top:3%;right:6%;background:#0b1634ee;border-radius:6px;display:grid;place-items:center;width:22px;height:25px;box-shadow:0 1px 3px #1115}
+.toggle-hero{display:none}
+.desk:not(.empty) .journal{--section-gap:18px;--line:32px;padding-bottom:22px;min-width:0}
+.desk:not(.empty) .datebar{height:58px}
+.desk:not(.empty) .reading{margin-top:8px}
+.desk:not(.empty) .foot{margin-top:8px}
+.review-tabs,.verdict div,.markers,.note-footer,.note-link strong,.note-cover,.note-filters{display:flex;align-items:center}
+.review-tabs{margin:10px 0 18px;border-bottom:1px solid var(--rule)}
+.review-tabs button{flex:1;min-height:48px;font-size:15px;color:var(--sub);position:relative;white-space:nowrap}
+.review-tabs .glyph{width:18px;height:18px}
+.review-tabs button[aria-pressed=true]{font-weight:600;color:var(--gold)}
+.review-tabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;width:58%;height:2px;background:var(--gold)}
+#first-look{margin-bottom:18px}
+#first-look[hidden],.morning-quote[hidden]{display:none}
+.writing small,.verdict small{font:13px var(--sans);color:var(--sub);letter-spacing:0}
+.morning-quote,.note-link{display:block;background:color-mix(in srgb,var(--wash) 74%,transparent);border-left:2px solid var(--gold);padding:10px 14px;border-radius:2px 11px 11px 2px;margin:0 0 17px;width:100%;text-align:left;line-height:1.7;font-size:15px;overflow-wrap:anywhere}
+.morning-quote strong,.note-link strong{font-size:13px;color:var(--gold);font-weight:500}
+.morning-quote strong .glyph{margin-left:4px}
+.morning-quote span,.note-link span{display:block;white-space:pre-wrap;max-height:7em;overflow:auto}
+.note-link{margin:22px 0 0}
+.note-link strong{gap:8px;margin-bottom:4px;font-size:15px}
+.note-link strong .glyph:last-child{margin-left:auto}
+.verdict{padding:0;margin:18px 0 8px;border:0;min-width:0}
+.verdict legend{font:700 18px/1.45 var(--serif);letter-spacing:.04em;margin-bottom:9px;padding:0}
+.verdict small{margin-left:10px}
+.verdict div,.note-filters{gap:8px}
+.verdict button,.note-filters button{font-size:14px;min-height:42px;border:1px solid var(--rule);color:var(--sub);padding:0 19px;border-radius:24px}
+.verdict [aria-pressed=true],.note-filters [aria-pressed=true]{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 10%,transparent);color:var(--gold);font-weight:600}
+.markers,.note-footer{justify-content:space-between;gap:10px}
+.markers button{font-size:14px;min-height:40px;color:var(--sub);gap:6px}
+.markers button .glyph{width:18px;height:18px}
+.markers [aria-pressed=true]{font-weight:600;color:var(--gold)}
+.markers [aria-pressed=true] .glyph{background:color-mix(in srgb,var(--gold) 26%,transparent);border-radius:5px}
+.record-flags{display:block;color:var(--gold);font-size:13px;margin-top:9px}
+.record-field.morning .record-label{color:var(--gold)}
+.personal{width:min(590px,94vw);--line:32px;--section-gap:20px}
+.note-cover{gap:20px;margin-bottom:24px}
+.note-cover h3{font-size:24px;margin-bottom:9px;letter-spacing:.08em}
+.note-cover img{width:58px}
+.personal .writing label{font-size:18px}
+.personal input{background:none;border:0;border-bottom:1px solid var(--rule);padding:10px 0;font-size:16px;width:100%}
+.note-footer{margin:18px 0 24px}
+#note-status{font-size:13px;color:var(--sub)}
+#note-conflict{border:1px solid var(--gold);border-radius:10px;padding:16px;margin-top:14px}
+#note-conflict p{white-space:pre-wrap;overflow-wrap:anywhere}
+#note-examples{border-top:1px solid var(--rule);padding-top:18px}
+.note-filters{flex-wrap:wrap;margin:12px 0 20px}
+.note-filters button{font-size:13px;min-height:36px;padding:0 12px}
+@media(min-width:761px){
+ .desk:not(.empty){align-items:start}
+ .desk:not(.empty) .stage{position:sticky;top:max(14px,calc((100svh - var(--cw) * 1.875 - 80px) / 2));margin-top:clamp(0px,3vh,36px)}
+ main:has(.desk:not(.empty)){padding-block:clamp(18px,3vh,38px)}
+}
+@media(max-width:890px){
+ .review-tabs button{font-size:14px;gap:5px}
+}
+@media(max-width:760px){
+ .desk.day-compact{position:relative;padding-top:10px}
+ .desk.day-compact .stage{z-index:1;position:absolute;top:85px;left:clamp(18px,5.5vw,40px);padding:0;width:54px;--cw:54px;overflow:visible}
+ .day-compact .stage .orbit,.day-compact .card-options,.day-compact .intro:before{display:none}
+ .day-compact .big-card{box-shadow:0 2px 5px #070f2738}
+ .day-compact .intro{padding-left:70px;min-height:120px}
+ .day-compact .intro h1,.day-compact .intro.long .title-row h1{font-size:clamp(24px,7.3vw,31px)}
+ .day-compact .intro .title-row{gap:8px}
+ .day-compact .orientation{font-size:12px;gap:3px;padding:5px 9px}
+ .day-compact .english{font-size:11px;letter-spacing:.12em}
+ .day-compact .reading>div{display:none}
+ .day-compact .intro .reading{justify-content:flex-start;margin-top:6px}
+ .day-compact .reading button{font-size:14px}
+ .toggle-hero{display:inline-flex;font-size:14px;gap:3px;min-height:36px;color:var(--sub)}
+ .toggle-hero .glyph{width:15px;height:15px}
+ .day-compact .toggle-hero{position:absolute;right:0;bottom:10px}
+ .desk:not(.day-compact) .toggle-hero{position:absolute;top:11px;right:0}
+ .desk:not(.day-compact) .intro:before{display:none}
+ .desk:not(.day-compact) .intro.long .toggle-hero{position:static;display:flex;margin-left:auto}
+ .desk:not(.empty) .journal{--line:32px;--section-gap:16px}
+ .review-tabs{margin:6px 0 16px}
+ .review-tabs button{min-height:46px}
+ .review-tabs .glyph{width:16px;height:16px}
+ .verdict button{flex:1;padding:0;min-height:44px}
+ .verdict legend{font-size:17px}
+ .markers button{font-size:13px}
+ .desk .foot .primary{height:44px}
+ .pick-foot strong{display:none}
+ .pick-foot{justify-content:space-between}
+}
+@media(max-width:380px){
+ .review-tabs button{font-size:13px}
+ .review-tabs button .glyph{display:none}
+ .day-compact .intro{padding-left:62px}
+ .desk.day-compact .stage{width:48px;--cw:48px;top:87px}
+ .day-compact .intro.long .orientation .glyph{display:none}
+ .personal{padding:19px}
+ .personal .writing label{font-size:16px;gap:5px}
+ .personal .note-filters{gap:6px}
+ .note-filters button{padding-inline:9px}
+ .pick-foot .primary{font-size:13px}
+ .desk:not(.day-compact) .intro .toggle-hero{font-size:13px}
+ .desk:not(.day-compact) .intro h1{font-size:26px}
+}
+@media(max-width:346px){
+ .pick-foot{flex-direction:column}
+ .pick-foot .primary,.pick-foot .switch{width:100%}
+ .pick-foot .switch button{flex:1}
+ .day-compact .intro.long h1{letter-spacing:.03em}
+ .day-compact .intro.long .orientation{padding-inline:6px}
+ .day-compact .intro.long .title-row{gap:4px}
+ .desk:not(.day-compact) .intro .toggle-hero{position:static;display:flex;margin-left:auto}
+ .personal .switch button{padding-inline:8px}
+}

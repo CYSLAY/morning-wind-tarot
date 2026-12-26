@@ -118,3 +118,60 @@
   .history .two {gap:18px}
   .history .record-date {font-size:12px}
 }
+
+/* The icon and its shape, as well as the colour, follow the day on its thumbnail. */
+.history .section-top {justify-content:flex-start;gap:12px;flex-wrap:wrap}
+.history #total-days {font-variant-numeric:tabular-nums}
+.recap-open {
+  flex:none;margin-left:auto;min-height:40px;padding:0 16px;
+  border:1px solid color-mix(in srgb,var(--gold) 46%,transparent);
+  background:color-mix(in srgb,var(--gold) 9%,transparent);border-radius:11px;
+  color:var(--gold);font-size:15px;font-weight:600;letter-spacing:.04em
+}
+.recap-open:hover {background:color-mix(in srgb,var(--gold) 16%,transparent)}
+.history .calendar .day-art {display:block;position:relative;min-height:0;max-width:100%;padding:0}
+.history .review-mark {
+  --mark-color:#526579;background:var(--sheet);color:var(--mark-color);
+  width:18px;height:18px;display:inline-grid;place-items:center;flex:none;border-radius:50%
+}
+.dark .history .review-mark {--mark-color:#bccae2}
+.history .review-mark.status-reading {--mark-color:#764d83}
+.dark .history .review-mark.status-reading {--mark-color:#d6b9fa}
+.history .review-mark.status-check {--mark-color:var(--gold)}
+.history .review-mark.status-done {--mark-color:#297267;background:var(--mark-color);color:var(--sheet)}
+.dark .history .review-mark.status-done {--mark-color:#92d2c0}
+.history .day-art .review-mark {
+  position:absolute;bottom:-2px;right:-7px;
+  box-shadow:0 0 0 1px var(--sheet),0 1px 5px #0003;
+}
+.history .review-mark .glyph {stroke:currentColor;stroke-width:6px}
+.review-legend,.review-filters {display:flex;justify-content:space-between;align-items:center;gap:3px}
+.review-legend {margin-top:9px;padding-top:8px;border-top:1px solid var(--rule)}
+.review-legend button,.review-filters button {
+  flex:auto;font-size:13px;color:var(--sub);min-height:38px;gap:6px;border-radius:8px;white-space:nowrap
+}
+.review-filters {margin-top:12px}
+.review-filters button {font-size:14px}
+.review-filters button:hover,.review-legend button:hover {color:var(--ink);background:var(--wash)}
+.review-filters button[aria-pressed=true],.review-legend button[aria-pressed=true] {
+  background:var(--soft);color:var(--accent);font-weight:600
+}
+.history .log {scroll-margin:14px 0 78px}
+.history #timeline-title {padding-top:16px}
+.history .calendar-entries:not(.single) .record {content-visibility:auto;contain-intrinsic-size:auto 182px}
+#pending-count {font-size:.9em;color:var(--gold);font-variant-numeric:tabular-nums}
+@media(max-width:760px) {
+  .history .section-top {gap:9px}
+  .recap-open {font-size:14px;padding-inline:12px;gap:6px;min-height:38px}
+  .review-legend button {font-size:12px;gap:4px;min-height:40px}
+  .review-filters button {min-height:40px}
+  .history .day-art .review-mark {right:-5px;width:16px;height:16px}
+  .history .day-art .review-mark .glyph {width:12px;height:12px}
+}
+@media(max-width:365px) {
+  .history .section-top {display:grid;grid-template-columns:max-content 1fr;gap:4px}
+  .history #total-days {grid-area:2/1;font-size:12px}
+  .history .recap-open {grid-area:1/2/3}
+  .review-legend button {gap:2px}
+  .history .day-art .review-mark {right:-3px}
+}

@@ -1,12 +1,12 @@
-// Run with Playwright and its Chromium installed. All requests use local web/ files.
+// Run with Playwright and Chromium or WEBKIT=1. All requests use local web/ files.
 // The GitHub Pages hostname here only selects the browser-backed storage mode.
 'use strict';
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 const base='https://cyslay.github.io/morning-wind-tarot/',web=path.resolve(__dirname,'../web');
 
 async function run(test){
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN});
+  const browser=process.env.WEBKIT?await webkit.launch():await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN});
   try{
     const c=await browser.newContext({locale:'zh-CN',timezoneId:'Asia/Shanghai',serviceWorkers:'block'}),errors=[];
     c.on('page',p=>{
@@ -62,8 +62,32 @@ async function flows({p,click,width}){
   assert.equal(read.time,'2026-12-16T08:35');
   assert.equal(read.question,ask);
 
-  await click('sp-slot',0);await click('orient',0);await wait();await back();
-  assert.equal(Object.values((await state()).spreads)[0].cards[0].reversed,false);
+  assert.equal(await p.innerText('#sp-status'),'仅存本机');
+  // A status event should update the current spread, without touching the draft.
+  const statuses=await p.evaluate(id=>{
+    const original=Cloud.itemStatus;
+    try{
+      let label;
+      Cloud.itemStatus=(key,work)=>key==='spreads/'+id&&work.id===id?label:'记录不匹配';
+      return ['已存本机，待同步','已同步','两端待核对'].map(s=>{
+        label=s;window.dispatchEvent(new Event('mw-status'));
+        return document.querySelector('#sp-status').textContent;
+      });
+    }finally{Cloud.itemStatus=original;window.dispatchEvent(new Event('mw-status'))}
+  },read.id);
+  assert.deepEqual(statuses,['已存本机，待同步','已同步','两端待核对']);
+  await click('sp-slot',0);await click('orient',0);await wait();
+  assert.equal(await p.getAttribute('.preview img','alt'),tarot+' 正位');
+  assert.equal(await p.innerText('[data-do="sp-orient"]'),'改为正位');
+  await click('inspectZoom');assert.equal(await p.innerText('#dialogTitle'),tarot+' · 正位');
+  await click('close');await p.waitForSelector('.details');
+  await back();assert.deepEqual((await state()).spreads[read.id],read,'preview never writes');
+  await click('sp-slot',0);await click('orient',0);await click('sp-orient');await wait();
+  assert.equal(await p.innerText('[data-do="sp-orient"]'),'改为逆位');
+  await back();
+  const updated=(await state()).spreads[read.id];
+  assert.equal(updated.rev,read.rev+1);
+  assert.deepEqual(updated.cards,[{...read.cards[0],reversed:false},...read.cards.slice(1)]);
   await p.fill('#sp-notes','这是测试用的解读');await click('sp-save');await wait();
   await p.reload();await p.waitForSelector('#sp-list');
   assert.equal(await slots().count(),0);
@@ -75,9 +99,26 @@ async function flows({p,click,width}){
   for(const [j,v] of ['想法','障碍','帮助','结果'].entries())await p.fill('[data-slot="'+j+'"]',v);
   await click('sp-store');await p.waitForSelector('.sp-title:has-text("晴雨")');
   assert.equal(await slots().count(),4);
+  await p.fill('#sp-time','2026-12-18T09:52');
   await p.fill('#sp-question','自建测试');await click('sp-slot',1);await wait();
   await click('sp-new');await click('sp-layout');await click('sp-edit');await click('sp-drop');await click('sp-do-drop');
-  await back();await click('sp-history');await click('sp-open',0);
+  await back();await click('sp-history');
+  const rows=p.locator('.sp-entry');
+  for(const term of ['学习计划','2026-12-16','12月16日','2026/12/16','时间之流','测试用的解读']){
+    await p.fill('#sp-search',term);assert.equal(await rows.count(),1,term);
+    assert.ok((await rows.innerText()).includes(ask));
+  }
+  await p.fill('#sp-search',tarot);
+  assert.equal(await rows.filter({hasText:ask}).count(),1);
+  await p.fill('#sp-search','晴雨 <夜>');assert.equal(await rows.count(),1);
+  await click('sp-unfinished');assert.equal(await rows.count(),1);
+  await p.fill('#sp-search','学习计划');assert.equal(await rows.count(),0);
+  await click('sp-reset');assert.equal(await rows.count(),2);
+  await click('sp-unfinished');assert.equal(await rows.count(),1);
+  await click('sp-open');await click('sp-history');await p.waitForSelector('#sp-search');
+  assert.equal(await rows.count(),1);
+  await click('sp-unfinished');assert.equal(await rows.count(),2);
+  await click('sp-open',0);
   await p.waitForSelector('.sp-title:has-text("晴雨")');
   assert.equal(await filled(),1);
   const snapshot=await state();
@@ -89,9 +130,26 @@ async function flows({p,click,width}){
     assert.equal(await slots().count(),[3,3,3,5,7,10][j]);
     await fit();
   }
-  for(let j=0;j<10;j++){await click('sp-slot',j);await wait();assert.equal(await filled(),j+1)}
+  await click('sp-view');
+  assert.equal(await p.locator('.sp-positions .sp-slot').count(),10);
+  await click('sp-mode',1);await click('sp-slot',0);await p.fill('#findCard','逆位星币骑士');
+  await click('confirm');await wait();
+  assert.equal(await slots().first().locator('.sp-name').innerText(),'星币骑士 · 逆位');
+  await click('sp-mode',0);
+  for(let j=1;j<10;j++){await click('sp-slot',j);await wait();assert.equal(await filled(),j+1)}
   const latest=Object.values((await state()).spreads).find(v=>v.cards.length===10);
   assert.equal(new Set(latest.cards.map(x=>x.card)).size,10);
+  await width(320,710);await fit();
+  assert.equal(await p.locator('.sp-positions .sp-name').evaluateAll(names=>
+    names.every(el=>el.clientWidth>0&&el.scrollWidth<=el.clientWidth+1&&/[正逆]位/.test(el.textContent))),true);
+  await click('sp-slot',0);await click('sp-clear');await click('sp-cancel-clear');await back();
+  assert.deepEqual((await state()).spreads[latest.id],latest);
+  await click('sp-slot',0);await click('sp-clear');await click('sp-confirm-clear');await wait();
+  assert.deepEqual((await state()).spreads[latest.id].cards,[null,...latest.cards.slice(1)]);
+  await click('sp-slot',0);await wait();assert.equal(await filled(),10);
+  const full=(await state()).spreads[latest.id];
+  await click('sp-view');assert.equal(await p.locator('.sp-celtic .sp-slot').count(),10);
+  assert.deepEqual((await state()).spreads[latest.id],full);
   await width(1260,880);
   for(const w of [320,370,390,430,760,768,820,920,992,1111,1344]){
     await width(w,844);await fit();
@@ -111,10 +169,12 @@ async function flows({p,click,width}){
   await p.waitForSelector('.calendar img.art');await click('library');
   await p.waitForSelector('#grid .tile');assert.equal(await p.locator('#grid .tile').count(),78);
   await p.evaluate(()=>Promise.all([...document.querySelectorAll("#grid .tile img")].map(im=>{im.loading="eager";return im.decode()})));
+  // Let the last content-visibility row take its actual height before tapping in WebKit.
+  await p.locator('#grid .tile').last().scrollIntoViewIfNeeded();
   await click('info',77);await p.waitForSelector('.symbols');await back();
   const final=await state();
   assert.equal(Object.keys(final.spreads).length,2);assert.equal(Object.keys(final.entries).length,1);
-  console.log('Classic, 10 single draws, custom, orientation, note, history, daily, settings, export and 78 thumbnails verified');
+  console.log('Search, unfinished filter, list draws, preview isolation, explicit changes, removal, status, export and 78 thumbnails verified');
 
 }
 async function migration({p,c,click,width}){
@@ -151,7 +211,13 @@ async function migration({p,c,click,width}){
   await click('sp-new');await click('sp-layout');await click('sp-create');
   for(let j of [0,2,4,6,7,9,10,12,13,15,23,32,45,46,48])await click('sp-cell',j);
   await p.fill('#sp-template-name','十五星');
+  const label='本周最值得优先采取的那一个具体行动';
+  await p.fill('[data-slot="14"]',label);
   await click('sp-store');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===15);
+  await click('sp-view');
+  const last=p.locator('.sp-positions .sp-position').last();
+  assert.equal(await last.textContent(),'15'+label);
+  assert.equal(await last.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),true);
   await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);
   await p.reload();await p.locator('.sp-entry').filter({hasText:'十五星'}).click();await p.waitForSelector('.sp-slot.is-up');
   await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===10);

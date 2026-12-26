@@ -1,10 +1,9 @@
 // GitHub Pages has no local Python service. Keep its records in this browser.
 // Do not switch storage if a paired phone loses contact with the desktop.
 'use strict';
-const browserJournal = (() => {
-  if (!location.hostname.endsWith('.github.io')) return null;
+const journalStorage = (() => {
   const name = 'morning-wind:' + new URL('.', location.href).pathname;
-  const stores = { entries: 'days', spreads: 'spreads', templates: 'templates' };
+  const stores = { entries: 'days', spreads: 'spreads', templates: 'templates', insights: 'insights' };
   const failure = () => new Error('浏览器未能读写日记，请检查网站存储权限和可用空间。');
   const waitMs = 4000;
   const timeout = () => Object.assign(new Error('读取本机日记超时，请重新打开。无需清除浏览器数据。'), { storageTimeout: true });
@@ -17,7 +16,7 @@ const browserJournal = (() => {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
         let request, abandoned = false;
-        try { request = indexedDB.open(name, 3); } catch { reject(failure()); return; }
+        try { request = indexedDB.open(name, 4); } catch { reject(failure()); return; }
         const fail = error => {
           abandoned = true;
           clearTimeout(timer);
@@ -33,6 +32,8 @@ const browserJournal = (() => {
             db.createObjectStore('templates', { keyPath: 'id' });
           }
           if (event.oldVersion < 3) db.createObjectStore('sync');
+          // Additive upgrade only. Keep every old store, version and sync base intact.
+          if (event.oldVersion < 4) db.createObjectStore('insights', { keyPath: 'id' });
         };
         request.onblocked = () => fail(new Error('请先关闭其他已打开的晨风塔罗页面，再重新打开日记。'));
         request.onerror = () => fail(failure());
@@ -98,16 +99,16 @@ const browserJournal = (() => {
     const reading = method === 'GET' && path === 'state';
     const daily = /^entries\/\d{4}-\d{2}-\d{2}$/.test(path);
     if (!reading && (!['PUT','DELETE'].includes(method) ||
-        (!daily && !/^(spreads|templates)\/[0-9a-f]{32}$/.test(path)))) {
+        !SyncStore.hasKey(path))) {
       throw Object.assign(new Error('网页版不支持这项操作。'), { status: 404 });
     }
     const [collection, id] = path.split('/');
     const expected = body?.rev;
     let fields;
-    if (!reading && !daily) {
+    if (!reading) {
       check(Number.isInteger(expected) && expected >= 0 && (body.id === undefined || body.id === id),
         '记录的编号或版本无效，请重新载入。');
-      if (method === 'PUT') fields = collection === 'templates' ? layout(body) : spread(body);
+      if (method === 'PUT') fields = SyncStore.normalize(path, body);
     }
     const db = await open();
     // Check the version and store the new value in one transaction across tabs.
@@ -147,7 +148,7 @@ const browserJournal = (() => {
           reject(Object.assign(new Error('其他标签页已更新了这条记录。'), { status: 409, current }));
           return;
         }
-        if (current && fields && Object.keys(fields).every(key =>
+        if (!daily && current && fields && Object.keys(fields).every(key =>
             JSON.stringify(fields[key]) === JSON.stringify(current[key]))) {
           result = current;
           return;
@@ -156,13 +157,11 @@ const browserJournal = (() => {
         const updatedAt = new Date().toISOString();
         result = daily ? { date: id, rev, updatedAt } : { id, rev, updatedAt };
         if (method === 'DELETE') result.deleted = true;
-        else if (daily) {
-          const { card, reversed, events, reflection } = body;
-          Object.assign(result, { card, reversed, events, reflection });
-        } else Object.assign(result, fields);
+        else Object.assign(result, fields);
         store.put(result);
       };
     });
   }
   return { api, name, open, stores, layout, spread };
 })();
+const browserJournal = location.hostname.endsWith('.github.io') ? journalStorage : null;

@@ -75,8 +75,8 @@ function mock(){
       assert.equal(url.searchParams.get('scope'),'local','sign out only this device');
       return route.fulfill({status:204,headers});
     }
-    const proc=url.pathname.slice('/rest/v1/rpc/'.length);
-    assert.equal(url.pathname,'/rest/v1/rpc/'+proc);
+    const proc=url.pathname.slice('/rest/v1/rpc/'.length).replace(/_v2$/,'');
+    assert.equal(url.pathname,'/rest/v1/rpc/'+proc+(proc==='mw_history'?'':'_v2'));
     assert.equal(req.method(),'POST');
     const {p_key:key,p_rev:rev,p_value:value}=req.postDataJSON()||{};
     calls.push({device,proc,account,key,rev});
@@ -128,6 +128,7 @@ async function client(browser,server,width,rows,signedIn=true,schema=2){
           const store=r.result.createObjectStore(name,{keyPath:name==='days'?'date':'id'});
           for(const row of rows[name]||[])store.put(row);
         }
+        if(schema>=3)r.result.createObjectStore('sync');
       };
       r.onsuccess=()=>{r.result.close();resolve()};
       r.onerror=()=>reject(r.error);
@@ -285,6 +286,111 @@ async function run(browser,server){
   console.log('Two browser profiles, simulated RPC: v2 merge, offline replay, conflicts, deletion, recovery and account isolation passed');
 }
 
+async function upgradeAndInsights(browser){
+  const server=mock(),legacy={
+    days:[{...old,date,...day}],spreads:[{...old,id:spreadID,...reading}],templates:[{...old,id:templateID,...layout}]
+  };
+  const pc=await client(browser,server,1280,legacy,true,3);
+  const phone=await client(browser,server,390,{},true,3);
+  const up='insights/M18-0',down='insights/M18-1';
+  const value=({id,date,rev,updatedAt,...v})=>v;
+  const prior=await pc.state();
+  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),4);
+  assert.deepEqual(prior.entries[date],legacy.days[0]);
+  assert.deepEqual(prior.spreads[spreadID],legacy.spreads[0]);
+  assert.deepEqual(prior.templates[templateID],legacy.templates[0]);
+  assert.deepEqual(prior.insights,{});
+  await pc.enable();await phone.enable();
+  const first={...day,morning:'今天先听听直觉',pinned:true,verdict:'unclear'};
+  const upright={summary:'正位的第一版',keywords:'想象、直觉'};
+  const reversed={summary:'逆位的个人理解',keywords:'澄清、看清'};
+  await pc.write(daily,{...prior.entries[date],...first});
+  await pc.write(up,{...upright,rev:0,id:'M18-0'});
+  await pc.sync();await phone.sync();
+  const received=await phone.state();
+  assert.deepEqual(value(received.entries[date]),first);
+  assert.deepEqual(value(received.insights['M18-0']),upright);
+  assert.equal(received.insights['M18-1'],undefined);
+  // The previous RPC returned the correct revision but omitted review fields.
+  // Unmodified legacy rows may hydrate. A divergent legacy edit must pause.
+  const strip=edited=>phone.p.evaluate(async({date,edited})=>{
+    const db=await browserJournal.open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(['sync','days'],'readwrite');
+      const meta=tx.objectStore('sync'),days=tx.objectStore('days');
+      const b=meta.get('bases'),row=days.get(date);
+      b.onsuccess=()=>{
+        const bases=b.result;
+        delete bases.find(b=>b.key==='entries/'+date).reviewAware;
+        meta.put(bases,'bases');
+      };
+      row.onsuccess=()=>{
+        const {morning,pinned,verdict,...legacy}=row.result;
+        if(edited){legacy.rev++;legacy.events='旧端另一份修改'}
+        days.put(legacy);
+      };
+      tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+    });
+  },{date,edited});
+  await strip(false);
+  assert.equal((await phone.sync()).conflicts,0);
+  assert.deepEqual(value((await phone.state()).entries[date]),first);
+  await strip(true);
+  assert.equal((await phone.sync()).conflicts,1);
+  assert.deepEqual(server.latest(daily).value,first);
+  await phone.p.evaluate(()=>Cloud.resolve(Cloud.conflicts()[0],false));
+  received.entries[date]=(await phone.state()).entries[date];
+  const mobileDay={...first,morning:'手机离线填写的直觉',verdict:'match'};
+  const pcDay={...first,morning:'电脑修改的直觉',verdict:'miss'};
+  const mobileUp={...upright,summary:'手机离线的正位解读'};
+  const pcUp={...upright,summary:'电脑修改的正位解读'};
+  await phone.offline(true);
+  await phone.write(daily,{...received.entries[date],...mobileDay});
+  await phone.write(up,{...received.insights['M18-0'],...mobileUp});
+  await phone.write(down,{...reversed,rev:0,id:'M18-1'});
+  const desktop=await pc.state();
+  await pc.write(daily,{...desktop.entries[date],...pcDay});
+  await pc.write(up,{...desktop.insights['M18-0'],...pcUp});
+  await pc.sync();
+  assert.equal(server.latest(down),null);
+  assert.equal((await phone.state()).insights['M18-1'].summary,reversed.summary);
+  await phone.offline(false);
+  await phone.p.waitForFunction(()=>Cloud.status().conflicts===2&&!Cloud.status().busy);
+  const conflicts=await phone.p.evaluate(()=>Object.fromEntries(Cloud.conflicts().map(c=>[c.key,[c.l.value,c.r.value]])));
+  assert.deepEqual(conflicts,{[daily]:[mobileDay,pcDay],[up]:[mobileUp,pcUp]});
+  assert.deepEqual(server.latest(down).value,reversed,'the other orientation syncs independently');
+  // Keep the mobile day and the desktop interpretation. Both losing versions must survive.
+  await phone.p.evaluate(async key=>Cloud.resolve(Cloud.conflicts().find(c=>c.key===key),true),daily);
+  await phone.p.evaluate(async key=>Cloud.resolve(Cloud.conflicts().find(c=>c.key===key),false),up);
+  const archived=await phone.p.evaluate(()=>SyncStore.archived());
+  assert.deepEqual(archived.find(row=>row.key===up).value,mobileUp);
+  await pc.sync();
+  const verify=async(device,entry,insight)=>{
+    const copy=await device.state();
+    assert.deepEqual(value(copy.entries[date]),entry);
+    assert.deepEqual(value(copy.insights['M18-0']),insight);
+    assert.deepEqual(value(copy.insights['M18-1']),reversed);
+    assert.deepEqual(value(copy.spreads[spreadID]),reading);
+    assert.deepEqual(value(copy.templates[templateID]),layout);
+  };
+  for(const device of [pc,phone])await verify(device,mobileDay,pcUp);
+  const versions=key=>pc.p.evaluate(async k=>(await Cloud.versions(k)).map(row=>row.value),key);
+  assert.deepEqual(await versions(daily),[mobileDay,pcDay,first,day]);
+  assert.deepEqual(await versions(up),[pcUp,upright]);
+  for(const [key,rev] of [[daily,2],[up,1]]){
+    await pc.p.evaluate(async([key,rev])=>{
+      const rows=await Cloud.versions(key);
+      await Cloud.restore(rows.find(row=>row.rev===rev),rows[0].rev);
+    },[key,rev]);
+  }
+  await phone.sync();
+  for(const device of [pc,phone])await verify(device,first,upright);
+  assert.deepEqual(await versions(down),[reversed]);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('v3 → v4 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
+}
+
 async function sameDay(browser){
   const server=mock(),pc=await client(browser,server,1280,{}),phone=await client(browser,server,390,{});
   await pc.enable();await phone.enable();
@@ -398,7 +504,7 @@ async function drawAndClose(browser,pulling=false){
     const original=window.fetch;
     window.putKeepalive=[];
     window.fetch=function(input,init){
-      if(String(input?.url||input).endsWith('/rpc/mw_put')){
+      if(String(input?.url||input).endsWith('/rpc/mw_put_v2')){
         window.putKeepalive.push(init?.keepalive??input?.keepalive??false);
       }
       return original.call(this,input,init);
@@ -519,7 +625,7 @@ async function waitUntil(condition,label,timeout=10000){
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
   try{
-    await run(browser,server);await sameDay(browser);
+    await run(browser,server);await upgradeAndInsights(browser);await sameDay(browser);
     await retryEnrollment(browser);await daySyncLink(browser);
     await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
     await siblingTabs(browser);
