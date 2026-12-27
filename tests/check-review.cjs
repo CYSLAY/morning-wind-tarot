@@ -134,7 +134,7 @@ async function check(browser,mobile){
   assert.equal(await p.inputValue('#my-summary'),'未写入的版本');
   await click('personal-other');
   await expectSave('已保存',true);
-  await click('close');
+  await click('personal-back');
   await p.waitForSelector('.details');
   await click('close');
   await click('history');

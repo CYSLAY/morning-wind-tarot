@@ -68,9 +68,44 @@ async function check(browser,mobile){
     await tap('[data-do=sp-layout]');await closeAfterScroll('sp-dialog');
     await tap('[data-do=sp-layout]');await tap('[data-do=sp-create]');await closeAfterScroll('sp-designer');
     await tap('#nav [data-do=library]');await detail();
-    await tap('.note-link');await closeAfterScroll('personal','details');
+    await tap('.note-link');await closeAfterScroll('personal');
+    await detail();
     await tap('[data-do=inspectZoom]');await closeAfterScroll('zoom','details');
     await closeAfterScroll('details');
+
+    // Saved and synced, switched to reversed inside the editor, opened from
+    // the card library. The X should dismiss the actual dialog in one tap.
+    const seven=async()=>{
+      await tap('[data-do=info][data-id=W07]');
+      await tap('.note-link');
+      await tap('[data-do=personal-side][data-rev="1"]');
+      await p.waitForSelector('.note-cover img.reverse');
+    };
+    await p.fill('#findCard','权杖七');
+    await seven();
+    await p.fill('#my-summary','练习笔记');
+    await p.fill('#my-keywords','练习关键词');
+    await tap('[data-do=personal-save]');
+    await p.waitForSelector('[data-do=personal-save][data-state=saved]');
+    await p.evaluate(()=>{
+      const original=Cloud.itemStatus;
+      Cloud.itemStatus=(key,...args)=>key==='insights/W07-1'?'已同步':original(key,...args);
+      window.dispatchEvent(new Event('mw-status'));
+    });
+    const readSeven=()=>p.evaluate(async()=>(await api('state')).insights['W07-1']);
+    const note=await readSeven();
+    assert.equal(await p.innerText('#note-status'),'已同步');
+    await close();await hidden();
+    await seven();
+    assert.equal(await p.inputValue('#my-summary'),'练习笔记');
+    await tap('[data-do=personal-back]');
+    await p.waitForSelector('#modal.details .preview img.reverse');
+    await tap('.note-link');
+    assert.equal(await p.inputValue('#my-keywords'),'练习关键词');
+    await tap('[data-do=personal-done]');await hidden();
+    assert.deepEqual(await readSeven(),note,'closing a saved note must not write another revision');
+    assert.equal(await p.evaluate(async()=>(await api('state')).insights['W07-0']),undefined);
+    await p.fill('#findCard','');
 
     // Hold the cloud read itself. Await its UI handler after releasing it so
     // that closing the dialog cannot pass merely because the reply is late.
@@ -112,7 +147,7 @@ async function check(browser,mobile){
     assert.equal(await p.locator('#modal.details[open]').count(),1,'late history must not replace card details');
 
     // A competing save after the editor opened makes its first write stale.
-    // The first X offers reconciliation. The second leaves only this layer.
+    // The first X offers reconciliation. The second keeps the draft and exits.
     await tap('.note-link');
     await p.waitForSelector('#my-summary');
     const saved=await p.evaluate(()=>api('insights/M08-0','PUT',{rev:0,summary:'另一页保存的理解',keywords:'勇气'}));
@@ -122,8 +157,7 @@ async function check(browser,mobile){
     await p.waitForSelector('#note-conflict h3');
     assert.equal(await p.inputValue('#my-summary'),'我这次的草稿');
     assert.deepEqual(await stored(),saved);
-    await close();
-    await p.waitForSelector('#modal.details[open]');
+    await close();await hidden();await detail();
     await tap('.note-link');
     assert.equal(await p.inputValue('#my-summary'),'我这次的草稿','reopening restores the unsaved version');
     assert.deepEqual(await stored(),saved,'dismissing a conflict must not change the saved version');
@@ -140,13 +174,12 @@ async function check(browser,mobile){
       };
     });
     await p.fill('#my-summary','保存失败时的草稿');
-    await close();
-    await p.waitForSelector('#modal.details[open]');
+    await close();await hidden();await detail();
     await tap('.note-link');
     assert.equal(await p.inputValue('#my-summary'),'保存失败时的草稿');
     await p.fill('#my-summary','等待时的编辑');
     await p.keyboard.press('Escape');
-    await p.waitForSelector('#modal.details[open]');
+    await hidden();await detail();
     await tap('.note-link');
     await p.evaluate(()=>window.endSave());
     assert.equal(await p.inputValue('#my-summary'),'等待时的编辑');
@@ -163,9 +196,9 @@ async function check(browser,mobile){
         ?Promise.reject(new Error('write failed')):original(key,method,...args);
     });
     await p.fill('#my-summary','存储已满时也能找回的草稿');
-    await close();
-    await p.waitForSelector('#modal.details[open]');
-    assert.match(await p.innerText('#dialog-message'),/暂存在本页/);
+    await close();await hidden();
+    assert.match(await p.innerText('#toast'),/暂存在本页/);
+    await detail();
     await tap('.note-link');
     assert.equal(await p.inputValue('#my-summary'),'存储已满时也能找回的草稿');
     assert.deepEqual(await stored(),saved);

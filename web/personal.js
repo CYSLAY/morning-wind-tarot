@@ -7,7 +7,7 @@ const Personal=(()=>{
   const draft=id=>(browserJournal?.name||'')+'mw-insight-'+id;
   // If the tab's storage is full, retain the edit in this page until it can be saved.
   const memoryDrafts=new Map();
-  let work,source,back,filter,delay,writing,failed,recovered,collision,other;
+  let work,source,back,filter,delay,writing,failed,recovered,collision,other,closing;
   const saveStates={
     empty:['PenNib','保存牌意','正逆位分开保存'],
     ready:['PenNib','保存牌意','待保存'],
@@ -50,8 +50,11 @@ const Personal=(()=>{
       <input id="my-keywords" type="text" maxlength="200" autocomplete="off" placeholder="用空格或顿号分开">
     </div>
     <div id="note-conflict" hidden></div>
-    <div class="note-footer"><span id="note-status" role="status"></span>${btn('personal-save','','','primary','','disabled aria-live="polite" aria-atomic="true"')}</div>
+    <div class="note-footer"><span id="note-status" role="status"></span>
+      ${btn('personal-save','','','primary','','disabled aria-live="polite" aria-atomic="true"')}
+      ${btn('personal-done','','完成','secondary')}</div>
     <section id="note-examples"></section>`,'personal');
+    if(back)$('#dialogTitle').insertAdjacentHTML('beforebegin',btn('personal-back','CaretLeft','','round','返回牌面详情'));
     $('#my-summary').value=work.summary;
     $('#my-keywords').value=work.keywords;
     examples();statusNote();
@@ -137,10 +140,12 @@ const Personal=(()=>{
   async function act(b){
     if(!active())return;
     const {do:action,key,rev}=b.dataset;
+    if(action==='personal-done'||action==='personal-back')return dismiss(action==='personal-back');
+    if(closing===work)return;
     if(action==='personal-save')return saveNote();
     if(action==='personal-side'){
       const note=work;
-      if(await saveNote()&&active()&&work===note)open({id:work.id.slice(0,3),r:!!+rev},back);
+      if(await saveNote()&&active()&&work===note&&closing!==note)open({id:work.id.slice(0,3),r:!!+rev},back);
     }else if(action==='personal-filter'){
       filter=key;examples();$('[data-key="'+key+'"]',$('#note-examples')).focus({preventScroll:true});
     }else if(collision){
@@ -157,18 +162,34 @@ const Personal=(()=>{
       }
     }
   }
-  async function dismiss(){
+  async function dismiss(toDetail=false){
+    if(!active()||closing===work)return;
     const note=work,hadConflict=collision;
-    // Show a newly discovered conflict once. Closing it must not choose either version.
-    const saved=!hadConflict&&await Promise.race([
-      saveNote(),new Promise(resolve=>setTimeout(()=>resolve(false),1500))
-    ]);
-    if(!active()||work!==note||(collision&&!hadConflict))return;
-    const retained=saved||keep();
-    clearTimeout(delay);
-    if(back)showDetail(inspect.id,inspect.r);else close();
-    if(!saved)memo(retained?'草稿已保留在当前标签页，重新打开这张牌即可继续编辑。':
-      '浏览器无法保存草稿，已暂存在本页。请重新打开牌意并保存，刷新或关闭网页会丢失草稿。',6000);
+    closing=note;
+    let timeout;
+    try{
+      // Commit the keyboard's last edit before deciding whether a write is needed.
+      if(document.activeElement?.matches('#my-summary,#my-keywords'))document.activeElement.blur();
+      // A saved note exits in this same event. Never wait for a sync notification.
+      let saved=!hadConflict&&!pending();
+      if(!saved&&!hadConflict){
+        keep();
+        saved=await Promise.race([
+          saveNote(),new Promise(resolve=>{timeout=setTimeout(()=>resolve(false),1500)})
+        ]);
+        if(!active()||work!==note||collision)return;
+      }
+      const retained=saved||keep();
+      clearTimeout(delay);
+      // Only the back arrow returns to a preview. X and Done leave the dialog.
+      if(toDetail&&back)showDetail(note.id.slice(0,3),note.id.endsWith('-1'));
+      else close();
+      if(!saved)memo(retained?'草稿已保留在当前标签页，重新打开这张牌即可继续编辑。':
+        '浏览器无法保存草稿，已暂存在本页。请重新打开牌意并保存，刷新或关闭网页会丢失草稿。',6000);
+    }finally{
+      clearTimeout(timeout);
+      if(closing===note)closing=null;
+    }
   }
   document.addEventListener('input',({target})=>{
     if(!active()||!target.matches('#my-summary,#my-keywords'))return;

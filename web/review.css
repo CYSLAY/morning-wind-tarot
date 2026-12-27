@@ -39,15 +39,19 @@
 .record-flags{display:block;color:var(--gold);font-size:13px;margin-top:9px}
 .record-field.morning .record-label{color:var(--gold)}
 .personal{width:min(590px,94vw);--line:32px;--section-gap:20px}
+.personal .modal-top h2{flex:1}
+.personal [data-do=personal-back]{width:44px;height:44px;margin-left:-12px}
+.personal .modal-top .glyph{pointer-events:none}
 .note-cover{gap:20px;margin-bottom:24px}
 .note-cover h3{font-size:24px;margin-bottom:9px;letter-spacing:.08em}
 .note-cover img{width:58px}
 .personal .writing label{font-size:18px}
 .personal input{background:none;border:0;border-bottom:1px solid var(--rule);padding:10px 0;font-size:16px;width:100%}
 .note-footer{margin:18px 0 24px}
-#note-status{font-size:13px;color:var(--sub)}
+#note-status{flex:1;font-size:13px;color:var(--sub)}
 #note-status.failed{color:var(--danger)}
 .note-footer .primary{min-width:9.2em;flex-shrink:0;padding-inline:14px}
+.note-footer .secondary{flex:none;padding-inline:16px;color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
 .note-footer .primary:disabled{opacity:1;filter:none}
 .note-footer [data-state=empty]{background:var(--wash);color:var(--sub);box-shadow:none}
 .note-footer [data-state=writing]{cursor:progress}
@@ -102,6 +106,9 @@
  .desk.day-compact .stage{width:48px;--cw:48px;top:87px}
  .day-compact .intro.long .orientation .glyph{display:none}
  .personal{--dialog-pad:19px}
+ .note-footer{gap:7px}
+ .note-footer .primary{min-width:8em;padding-inline:10px}
+ .note-footer .secondary{padding-inline:12px}
  .personal .writing label{font-size:16px;gap:5px}
  .personal .note-filters{gap:6px}
  .note-filters button{padding-inline:9px}

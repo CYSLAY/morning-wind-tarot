@@ -746,6 +746,17 @@ function requestDismiss(){
   dismiss().catch(err=>{console.error(err);memo('暂时无法关闭，请重试',4500)});
 }
 modal.addEventListener('cancel',e=>{e.preventDefault();requestDismiss()});
+// A keyboard transition can consume the compatibility click on touch screens.
+// Complete a tap on the editor's exit controls once, never a drag off the button.
+modal.addEventListener('touchend',e=>{
+  if(!Personal.active()||!e.cancelable||e.touches.length||e.changedTouches.length!==1)return;
+  const button=e.target.closest('[data-do="close"],[data-do="personal-done"],[data-do="personal-back"]');
+  if(!button)return;
+  const {clientX,clientY}=e.changedTouches[0];
+  if(!button.contains(document.elementFromPoint(clientX,clientY)))return;
+  e.preventDefault();
+  button.click();
+},{passive:false});
 modal.addEventListener('click',e=>{
   // Close stays available even while the page underneath is busy.
   if(e.target.closest('[data-do="close"]')){
