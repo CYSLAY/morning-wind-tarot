@@ -117,6 +117,69 @@ async function deal({p,click,width}){
   console.log('One saved deal, face-down privacy, arbitrary reveals, partial reload and duplicate prevention passed');
 }
 
+async function archive({p,click,width}){
+  // Just past local midnight, while the UTC date is still January 3.
+  await p.clock.setFixedTime(new Date('2027-01-04T00:30:00+08:00'));
+  await width(390,844);
+  await p.goto(base+'#spreads');await p.waitForSelector('#sp-list');
+  const read=()=>p.evaluate(async()=>(await api('state')).spreads);
+  await p.evaluate(async()=>{
+    const layout={name:'单牌',positions:[{x:0,y:0,label:'当下'}]};
+    const samples=[
+      ['2026-12-27T23:40','月末回顾'],['2027-01-03T07:30','昨天早晨'],
+      ['2027-01-04T00:05','今天凌晨'],['2026-12-04T09:00','月初回顾'],
+      ['2027-01-03T23:59','昨天晚上'],['2026-12-28T00:05','七天前']
+    ];
+    for(const [i,[time,question]] of samples.entries()){
+      await api('spreads/'+String(i+1).padStart(32,'0'),'PUT',{rev:0,layout,time,question,
+        cards:[{card:'M18',reversed:false}],notes:question==='月末回顾'?'':'已解读'});
+    }
+  });
+  const before=await read();
+  await p.reload();await p.waitForSelector('#sp-list');
+  const folds=p.locator('.sp-group button[data-do=sp-fold]');
+  const yesterday=p.locator('[data-do=sp-fold][data-period="2027-01-03"]');
+  const month=p.locator('[data-do=sp-fold][data-period="2026-12"]');
+  const visible=()=>p.locator('.sp-entry:visible strong').allTextContents();
+  const active=['今天凌晨','昨天晚上','昨天早晨'];
+  assert.deepEqual(await folds.evaluateAll(nodes=>nodes.map(b=>b.dataset.period)),['2027-01-03','2026-12-28','2026-12']);
+  assert.deepEqual(await visible(),['今天凌晨']);
+  assert.equal(await yesterday.getAttribute('aria-expanded'),'false');
+  await yesterday.press('Enter');
+  assert.equal(await yesterday.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(await visible(),active);
+  await p.locator('.sp-entry').filter({hasText:'昨天早晨'}).click();
+  assert.equal(await p.inputValue('#sp-question'),'昨天早晨');
+  await click('sp-history');await p.waitForSelector('#sp-list');
+  assert.deepEqual(await visible(),active,'returning from details preserves expanded days');
+  await p.fill('#sp-search','回顾');
+  assert.deepEqual(await visible(),['月末回顾','月初回顾']);
+  await p.fill('#sp-search','');assert.deepEqual(await visible(),active);
+  await click('sp-unread');assert.deepEqual(await visible(),['月末回顾']);
+  await click('sp-all');assert.deepEqual(await visible(),active);
+  await yesterday.click();assert.deepEqual(await visible(),['今天凌晨']);
+  await month.click();assert.deepEqual(await visible(),['今天凌晨','月末回顾','月初回顾']);
+  for(const w of [320,1280]){
+    await width(w);
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await p.reload();await p.waitForSelector('#sp-list');
+  assert.equal(await month.getAttribute('aria-expanded'),'false');
+  assert.deepEqual(await visible(),['今天凌晨']);
+  await width(390,580);
+  await month.click();
+  const firstOld=await p.locator('.sp-group .sp-entry:visible').first().boundingBox();
+  assert.ok(firstOld.y+firstOld.height<=(await p.locator('#nav').boundingBox()).y,'newly shown entry clears the bottom nav');
+  await month.click();
+  await p.clock.setFixedTime(new Date('2027-01-05T00:00:01+08:00'));
+  await p.evaluate(()=>refresh());
+  await p.waitForSelector('[data-period="2027-01-04"]');
+  assert.deepEqual(await visible(),[],'a new day rolls over without leaving the list');
+  await click('sp-fold');assert.deepEqual(await visible(),['今天凌晨']);
+  assert.deepEqual(await read(),before,'folding and browsing never rewrite readings');
+  console.log('Local-day boundary, daily and monthly folds, search, filters, return, reload and read-only history passed');
+}
+
 async function flows({p,click,width}){
   const state=()=>p.evaluate(()=>api('state'));
   const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
@@ -124,6 +187,11 @@ async function flows({p,click,width}){
   const slots=()=>p.locator('.sp-slot');
   const filled=()=>p.locator('.sp-slot.is-up').count();
   const fit=async()=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const openLatest=async()=>{
+    const latest=p.locator('.sp-entry').first();
+    if(!await latest.isVisible())await click('sp-fold');
+    await latest.click();
+  };
   await width(390,844);
   await p.goto(base+'#spreads');await p.waitForSelector('#sp-list');await fit();
   assert.equal(await slots().count(),0);
@@ -204,7 +272,7 @@ async function flows({p,click,width}){
   await p.reload();await p.waitForSelector('#sp-list');
   assert.equal(await slots().count(),0);
   assert.ok((await p.textContent('#sp-list')).includes(ask));
-  await click('sp-open');await p.waitForSelector('#sp-notes');assert.equal(await filled(),3);
+  await openLatest();await p.waitForSelector('#sp-notes');assert.equal(await filled(),3);
   assert.equal(await p.inputValue('#sp-notes'),'这是测试用的解读');
   await click('sp-new');await click('sp-layout');await click('sp-create');
   await p.fill('#sp-template-name','晴雨 <夜>');for(const v of [11,22,26,38])await click('sp-cell',v);
@@ -231,7 +299,7 @@ async function flows({p,click,width}){
   await click('sp-open');await click('sp-history');await p.waitForSelector('#sp-search');
   assert.equal(await rows.count(),1);
   await click('sp-unfinished');assert.equal(await rows.count(),2);
-  await click('sp-open',0);
+  await openLatest();
   await p.waitForSelector('.sp-title:has-text("晴雨")');
   assert.equal(await filled(),1);
   const snapshot=await state();
@@ -283,7 +351,7 @@ async function flows({p,click,width}){
   assert.equal(data.spreads.length,3);await back();
   await click('sp-delete');await click('sp-remove');await p.waitForSelector('#sp-list');
   assert.equal(await p.locator('.sp-entry').count(),2);
-  await click('sp-open');await p.waitForSelector('#sp-table');
+  await openLatest();await p.waitForSelector('#sp-table');
   await p.goBack();await p.waitForSelector('#sp-list');
   assert.equal(Object.keys((await state()).spreads).length,2);
   await click('day');await click('draw');await p.waitForSelector('.big-card .art:not([src*=orbit])');await click('history');
@@ -728,4 +796,4 @@ async function clarifiers({p,click,width}){
   assert.equal((await rows()).find(row=>row.layout.name==='自建补牌').clarifiers[0].slot,null);
   console.log('All seven presets and custom layout, one-click in-grid clarifiers, legacy links, exclusions, orientation, reload, replacement and removal passed');
 }
-run(deal).then(()=>run(clarifiers)).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});
+run(archive).then(()=>run(deal)).then(()=>run(clarifiers)).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});

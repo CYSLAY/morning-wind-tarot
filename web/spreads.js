@@ -18,6 +18,8 @@ const Spreads = (() => {
     a.positions.every(({x,y,label},i)=>x===b.positions[i].x&&y===b.positions[i].y&&label===b.positions[i].label);
   let records={},templates={},work,design,selected,manual=false,changed=false,issue='',timer,writing,other;
   let query='',filter='all',listView=false,listAnchor;
+  // Presentation only. Don't write archive state to a reading or sync it.
+  const openPeriods=new Set();
   const copy=v=>JSON.parse(JSON.stringify(v));
   const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
   const now=()=>{const t=new Date();return `${iso(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`};
@@ -44,6 +46,7 @@ const Spreads = (() => {
   function readDrafts(){
     if(sessionKey===key())return;
     sessionKey=key();
+    openPeriods.clear();
     let prev;
     try{prev=JSON.parse(sessionStorage.getItem(sessionKey))}catch{}
     manual=!!prev?.manual;
@@ -63,7 +66,9 @@ const Spreads = (() => {
         Object.keys(templates).some(id=>oldTemplates[id]?.rev!==templates[id].rev)){
         $('.sp-shortcuts').outerHTML=quickStarts();
       }
-      if(Object.keys(before).length!==count()||Object.keys(records).some(id=>before[id]?.rev!==records[id].rev)){
+      const results=$('#sp-results');
+      if((results&&results.dataset.today!==today())||Object.keys(before).length!==count()||
+        Object.keys(records).some(id=>before[id]?.rev!==records[id].rev)){
         if($('#sp-search')&&(count()||Object.keys(drafts).length))showRows();else render();
       }
       return;
@@ -461,9 +466,9 @@ const Spreads = (() => {
   }
   // A completed draw and a written interpretation are different milestones.
   const stage=e=>filled(e)<e.cards.length?'unfinished':e.notes.trim()?'done':'unread';
-  function historyRow(e){
+  function historyRow(e,dayHeading=false){
     const n=filled(e),total=e.cards.length,name=querent(e),state=stage(e);
-    const time=e.time?Number(e.time.slice(8,10))+' 日  '+e.time.slice(11):'时间待填写';
+    const time=e.time?(dayHeading?'':Number(e.time.slice(8,10))+' 日  ')+e.time.slice(11):'时间待填写';
     const status=drafts[e.id]?'待保存':hidden(e).length?hidden(e).length+' 张待翻开':
       state==='unfinished'?`未抽完 ${n}/${total}`:state==='unread'?'待解读':'';
     const snippet=e.notes.trim();
@@ -492,6 +497,50 @@ const Spreads = (() => {
       return [c.title+orientation,orientation+c.title,c.en,c.id,c.aliases].some(text=>text.toLowerCase().replace(/\s/g,'').includes(term));
     });
   }
+  function historySections(rows,now,filtered){
+    // Use the reading's local calendar date, never its last update or UTC date.
+    const recent=shift(now,-7),yesterday=shift(now,-1),sections=new Map();
+    for(const e of rows){
+      const date=e.time.slice(0,10);
+      const period=filtered||date<recent?date.slice(0,7):date;
+      if(!sections.has(period))sections.set(period,[]);
+      sections.get(period).push(e);
+    }
+    let archive=false,html='';
+    for(const [period,items] of sections){
+      const daily=period.length===10;
+      const [y,m,d]=period.split('-').map(Number);
+      const month=y+' 年 '+m+' 月';
+      const date=m+' 月 '+d+' 日';
+      const entries=items.map(e=>historyRow(e,daily)).join('');
+      if(filtered||!period||period>=now){
+        const title=!period?'待补时间':!daily?month:period===now?'今天 · '+date:format(period);
+        html+='<h2 class="sp-month">'+esc(title)+'</h2>'+entries;
+        continue;
+      }
+      if(!archive){
+        html+='<h2 class="sp-month">过往记录</h2>';
+        archive=true;
+      }
+      const open=openPeriods.has(period),id='sp-period-'+period;
+      const title=daily?date:month;
+      let caption='';
+      if(daily)caption=period===yesterday?'昨天':weekname(period).replace('星期','周');
+      else if(period===recent.slice(0,7)){
+        const end=Number(recent.slice(8))-1;
+        caption=end===1?'1 日':'1–'+end+' 日';
+      }
+      html+=`<section class="sp-group">
+        <h3><button class="sp-fold" data-do="sp-fold" data-period="${esc(period)}" aria-expanded="${open}" aria-controls="${esc(id)}">
+          ${fan(items[0].cards)}
+          <span class="sp-period">${title}</span>${caption?`<span class="sp-caption-date">${caption}</span>`:''}
+          <span class="sp-total">${items.length} 次</span>${icon('CaretDown',17)}
+        </button></h3>
+        <div class="sp-entries" id="${esc(id)}" ${open?'':'hidden'}>${entries}</div>
+      </section>`;
+    }
+    return html;
+  }
   function showRows(all=historyRows()){
     const q=query.trim().toLowerCase(),term=q.replace(/[\s·]/g,'');
     const matchesQuery=all.filter(e=>!q||matches(e,q,term));
@@ -502,14 +551,9 @@ const Spreads = (() => {
       button.setAttribute('aria-pressed',type===filter);
       $('span',button).textContent=type==='all'?matchesQuery.length:matchesQuery.filter(e=>stage(e)===type).length;
     }
-    let month='';
-    $('#sp-results').innerHTML=rows.map(e=>{
-      const key=e.time.slice(0,7)||'pending';
-      if(key===month)return historyRow(e);
-      month=key;
-      const title=key==='pending'?'待补时间':key.slice(0,4)+' 年 '+Number(key.slice(5))+' 月';
-      return `<h2 class="sp-month">${esc(title)}</h2>`+historyRow(e);
-    }).join('')||`<div class="sp-no-results">${icon(q?'MagnifyingGlass':'CheckCircle',32)}
+    const results=$('#sp-results'),now=today();
+    results.dataset.today=now;
+    results.innerHTML=historySections(rows,now,!!q||filter!=='all')||`<div class="sp-no-results">${icon(q?'MagnifyingGlass':'CheckCircle',32)}
       <p>${q?'没有找到匹配的记录':filter==='unfinished'?'牌阵都已抽完':'没有待解读的牌阵'}</p>
       ${btn('sp-reset','','查看全部记录','textbtn')}</div>`;
   }
@@ -713,6 +757,16 @@ const Spreads = (() => {
         pop('删除这份模板？',`<p>已保存的牌阵记录不会改变。</p><div class="actions">${btn('sp-layout','','取消','secondary')}${btn('sp-do-drop','Trash','删除模板','danger')}</div>`);break;
       case 'sp-do-drop':await saveLayout(b,true);break;
       case 'sp-save':if(await flush())memo(savedStatus());break;
+      case 'sp-fold':{
+        const period=b.dataset.period,group=document.getElementById(b.getAttribute('aria-controls'));
+        const open=group.hidden;
+        if(open)openPeriods.add(period);else openPeriods.delete(period);
+        b.setAttribute('aria-expanded',String(open));
+        group.hidden=!open;
+        // A row near the bottom can otherwise open entirely behind the mobile nav.
+        if(open)group.firstElementChild.scrollIntoView({block:'nearest',behavior:'instant'});
+        break;
+      }
       case 'sp-all':case 'sp-unread':case 'sp-unfinished':
         filter=filter===action.slice(3)?'all':action.slice(3);showRows();break;
       case 'sp-reset':query=$('#sp-search').value='';filter='all';showRows();$('#sp-search').focus();break;

@@ -38,6 +38,25 @@
 .sp-fan .art:first-child:not(:last-child){translate:-55% 2%;rotate:-11deg}
 .sp-fan .art:last-child:not(:first-child){translate:55% 2%;rotate:11deg}
 .sp-fan .art:nth-child(2):not(:last-child){z-index:1;translate:0 -5%}
+/* A short date index. The small fan uses the same visible faces as the reading. */
+.sp-group+.sp-group{border-top:1px solid color-mix(in srgb,var(--rule) 72%,transparent)}
+.sp-fold{width:100%;min-height:74px;padding:10px 3px;gap:12px;
+ font:400 14px/1.5 var(--sans);color:var(--sub);text-align:left;scroll-margin-block:80px 100px}
+.sp-fold .sp-fan{--w:21px;margin-right:6px}
+.sp-period{font:600 18px/1.4 var(--serif);letter-spacing:.025em;color:var(--ink)}
+.sp-caption-date{font-size:13px}
+.sp-total{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sp-fold>.glyph{color:var(--gold);transition:transform .22s var(--ease-out)}
+.sp-fold[aria-expanded=true]>.glyph{transform:rotate(180deg)}
+.sp-fold[aria-expanded=true] .sp-period{color:var(--gold)}
+.sp-entries{margin:0 0 14px;padding-inline:clamp(12px,2vw,20px);border-radius:14px;
+ background:linear-gradient(110deg,color-mix(in srgb,var(--soft) 65%,transparent),color-mix(in srgb,var(--soft) 25%,transparent));
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rule) 70%,transparent)}
+@media(prefers-reduced-motion:no-preference){
+ .sp-entries:not([hidden]){animation:sp-unfold .2s var(--ease-out)}
+ @keyframes sp-unfold{from{opacity:0;transform:translateY(-4px)}}
+}
+@media(prefers-reduced-motion:reduce){.sp-fold>.glyph{transition:none}}
 .sp-empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(50px,10vh,100px) 0}
 .sp-empty .sp-fan{--w:66px;width:275px;max-width:100%;height:209px;background:url(orbit.svg) center/contain no-repeat;margin-bottom:22px}
 .sp-empty h2,.sp-shortcuts h2{font-size:21px;letter-spacing:.05em}
@@ -53,6 +72,7 @@
 .sp-quick .sp-diagram{width:62px}
 .sp-quick>.glyph{color:var(--gold)}
 @media(hover:hover){
+ .sp-fold:hover .sp-period,.sp-fold:hover .sp-total{color:var(--accent)}
  .sp-tabs button:hover,.sp-quick:hover,.sp-entry:hover strong,.sp-entry:hover>.glyph{color:var(--accent)}
  .sp-quick:hover .sp-diagram{fill:var(--gold)}
  .sp-entry:hover .art:nth-child(2):not(:last-child){translate:0 -11%}
@@ -77,9 +97,16 @@
  .sp-excerpt{font-size:13px;margin-top:5px}
  .sp-entry>.glyph{display:none}
  .sp-fan{--w:clamp(27px,9vw,42px)}
+ .sp-fold{min-height:64px;gap:9px;padding:9px 1px;font-size:13px}
+ .sp-fold .sp-fan{--w:18px;margin-right:4px}
+ .sp-period{font-size:17px}
+ .sp-entries .sp-fan{--w:clamp(25px,8vw,38px)}
  .sp-empty p{font-size:14px}
 }
 @media(max-width:360px){
+ .sp-fold{gap:7px}
+ .sp-period{font-size:16px;letter-spacing:0}
+ .sp-caption-date{font-size:12px}
  .sp-archive .section-top span{display:none}
  .sp-archive .section-top h1{font-size:23px}
  .sp-tabs{justify-content:space-between;gap:5px}
