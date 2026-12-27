@@ -50,9 +50,10 @@ async function deal({p,click,width}){
   await click('sp-deck');await wait();
   assert.match(await p.innerText('#sp-draw-prompt'),/已洗牌/);
   assert.equal(await p.locator('.sp-slot').count(),0);
-  await click('sp-deck');await click('sp-shuffle');await wait();
+  await click('sp-deck');await wait();
   assert.deepEqual(await records(),[],'shuffling reserves no reading until dealt');
-  assert.equal((await p.innerText('[data-do=sp-next]')).trim(),'抽卡');
+  assert.deepEqual(await p.locator('.sp-stock button').evaluateAll(buttons=>buttons.map(b=>b.dataset.do)),['sp-deck','sp-next']);
+  assert.equal((await p.innerText('[data-do=sp-next]')).trim(),'开始抽牌');
   await click('sp-next');await wait();
   const dealt=await first();
   assert.equal(dealt.rev,1,'one write for the entire spread');
@@ -621,7 +622,7 @@ async function clarifiers({p,click,width}){
   await width(390,844);await p.goto(base+'#spreads');await click('sp-new');
   assert.equal(await p.locator('.sp-stock .mw-pack').count(),1);
   assert.equal(await p.locator('.sp-slot').count(),0);
-  await click('sp-shuffle');await click('sp-shuffle');
+  await click('sp-deck');
   await click('sp-deck');await wait();
   assert.deepEqual(await rows(),[]);
   await click('sp-next');await wait();

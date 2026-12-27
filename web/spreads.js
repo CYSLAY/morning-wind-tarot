@@ -169,7 +169,7 @@ const Spreads = (() => {
     const celtic=!listView&&dim.celtic;
     const tags=item&&listView?meaning(item.card,item.reversed)?.tags:null;
     const waiting=!item&&!covered&&!manual;
-    const action=item?face.title+' '+pos(item.reversed):covered?'点击翻开':manual?'选择实体牌':'待抽卡';
+    const action=item?face.title+' '+pos(item.reversed):covered?'点击翻开':manual?'选择实体牌':'待抽牌';
     const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':covered?' is-down':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
       ${place} ${waiting?'disabled':''}>
@@ -180,15 +180,12 @@ const Spreads = (() => {
       ${tags?.length?`<span class="sp-tags">${esc(tags.join(' · '))}</span>`:''}
       ${listView&&!waiting?icon('CaretRight',18):''}</button>`;
   }
-  const dealPrompt=()=> (shuffled.length?'已洗牌':'点牌堆可洗牌')+' · 抽卡后发出 '+work.cards.length+' 张牌';
+  const dealPrompt=()=> (shuffled.length?'已洗牌':'点牌堆可洗牌')+' · 本次抽 '+work.cards.length+' 张';
   function stock(){
     return `<div class="sp-stock">
       <div class="sp-stack">${Pack.stack('点击牌堆洗牌','sp-deck')}</div>
       <p role="status" id="sp-draw-prompt">${dealPrompt()}</p>
-      <div class="sp-cut">
-        ${btn('sp-shuffle','ArrowsLeftRight','洗牌','secondary')}
-        ${btn('sp-next','Sparkle','抽卡','sp-next')}
-      </div>
+      ${btn('sp-next','Sparkle','开始抽牌','sp-next')}
     </div>`;
   }
   async function shuffle(instant){
@@ -245,7 +242,7 @@ const Spreads = (() => {
       <div class="sp-below${stacked?' sp-prelude':next!==undefined&&(compact||listView||dim.h>1)?' sp-pin':''}">
         ${stacked?'':next===undefined?`<span class="sp-hint">${waiting?'还有 '+waiting+' 张待翻开':'点牌面查看牌意或调整正逆位'}</span>`:
           manual?btn('sp-next','Cards',`<span>选第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next'):
-          btn('sp-next','',miniPack()+'抽卡 · '+empty.length+' 张','sp-next')}
+          btn('sp-next','',miniPack()+'开始抽牌','sp-next')}
         ${canAdd()?btn('sp-add','',miniPack()+'补牌'+icon('Plus',15),'sp-add','补牌'):''}
         ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
       </div>`;
@@ -649,7 +646,7 @@ const Spreads = (() => {
         notes.scrollIntoView({block:'start'});
         break;
       }
-      case 'sp-deck':case 'sp-shuffle':await shuffle(instant);break;
+      case 'sp-deck':await shuffle(instant);break;
       case 'sp-next':{
         const next=vacancies()[0];
         if(next===undefined||mixing?.isConnected)return;

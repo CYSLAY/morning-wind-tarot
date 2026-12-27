@@ -342,10 +342,8 @@
 .sp-stack .mw-pack.draw-source{opacity:1}
 .sp-stack .draw-source .turn-card{opacity:0}
 .sp-stock p{line-height:1.55;font-size:14px;color:#f8e6bf;margin:6px 0 16px;overflow-wrap:anywhere}
-.sp-cut{display:flex;gap:12px;justify-content:center}
-.sp-cut button{flex:0 1 139px;min-height:46px;gap:9px}
-.sp-cut .secondary{color:#ffdf9f;background:#131b36bd;border-color:#e8c88184}
-.sp-cut .sp-next{background:linear-gradient(115deg,#ffe6ad,#eac384)}
+.sp-stock .sp-next{display:flex;width:min(100%,244px);margin-inline:auto;min-height:46px;gap:9px;
+ background:linear-gradient(115deg,#ffe6ad,#eac384)}
 .sp-prelude{justify-content:center;margin-top:8px;padding-top:0;border:none}
 .sp-prelude .sp-write{font-size:13px;color:#c4cce4}
 .sp-table .sp-mini{--pack-width:17px;margin:1px 3px 1px 1px;pointer-events:none;box-shadow:none}
@@ -412,7 +410,7 @@
 }
 @media(hover:hover) and (pointer:fine){
  .sp-extra:hover .sp-card{transform:translateY(-3px) rotate(var(--lean))}
- .sp-add:hover,.sp-cut .secondary:hover,.sp-positions .sp-extra:hover{border-color:var(--cream)}
+ .sp-add:hover,.sp-positions .sp-extra:hover{border-color:var(--cream)}
 }
 @media(max-width:760px){
  .sp-board .sp-extra .sp-position{font-size:13px}
@@ -429,7 +427,7 @@
  .sp-stock{--pack-width:clamp(102px,min(32vw,15.5dvh),155px)}
  .sp-stack{padding-block:25px 19px}
  .sp-stock p{margin:3px 0 11px}
- .sp-cut button{min-height:43px;height:43px}
+ .sp-stock .sp-next{min-height:44px}
  .sp-prelude{margin:0}
  .sp-prelude .sp-write{min-height:39px}
 }
