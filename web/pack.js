@@ -1,5 +1,5 @@
 'use strict';
-// One back design and the same two-packet cut for study and spreads.
+// Back design and two-packet cut for spread draws.
 const Pack=(()=>{
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   function skin(){

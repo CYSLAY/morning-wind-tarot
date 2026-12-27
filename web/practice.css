@@ -1,10 +1,15 @@
-.practice[open]{width:min(94vw,780px);--pack-width:clamp(164px,min(25dvh,29vw),234px)}
-.practice .modal-scroll{padding:0}
-.practice [hidden]{display:none}
+.practice[open]{
+ width:min(96vw,960px);height:min(94dvh,874px);max-height:98dvh;
+ --dialog-pad:24px
+}
+.practice .modal-top{padding-block:6px}
+.practice .modal-top h2{font-size:21px}
 .practice-count{margin-left:auto;color:var(--gold);font-variant-numeric:tabular-nums;font-size:14px}
-.practice-body{display:grid;grid-template-columns:46% 54%}
+.practice .modal-scroll{padding:0;flex:1}
+.practice [hidden]{display:none}
+.practice-body{display:grid;grid-template-columns:52% 48%;height:100%}
 .practice-stage{
- display:grid;place-items:center;padding-block:38px;position:relative;isolation:isolate;
+ position:relative;isolation:isolate;min-height:260px;container-type:size;overflow:hidden;
  background:linear-gradient(#03072047,#090e23b8),url(nebula.webp) center 70%/cover #080e22
 }
 .practice-stage:before{
@@ -12,67 +17,95 @@
  background:url(orbit.svg) center / 109% auto no-repeat,
  radial-gradient(ellipse closest-side,color-mix(in srgb,var(--aura) 52%,transparent),transparent)
 }
-.practice-stage .mw-pack{translate:5% -3%}
-.practice-face{width:var(--pack-width);box-shadow:0 8px 32px #010417b0,0 0 36px color-mix(in srgb,var(--aura) 38%,transparent);border-radius:6.55%/3.5%}
-.practice-face img{border-radius:inherit}
-.practice-panel{min-width:0;display:flex;flex-direction:column;justify-content:center;padding:28px clamp(20px,3vw,36px)}
-.practice-card,.practice-symbols h4,.practice-actions,.practice-recall{display:flex;align-items:center;gap:10px}
-.practice-intro h3,.practice-card h3{font-size:25px;line-height:1.4;letter-spacing:.04em}
-.practice-card{justify-content:space-between;flex-wrap:wrap}
-.practice-card .switch button{padding:10px 12px;gap:4px}
-.practice-symbols{margin:20px 0 0;border-top:1px solid var(--rule);padding:20px 0 0;min-height:168px}
-.practice-symbols h4{margin:0;font:600 18px var(--serif);letter-spacing:.05em}
-.practice-symbols .glyph{color:var(--gold)}
-.practice-symbols .secondary{margin-top:14px}
-.practice-panel p{font-size:16px;color:var(--ink);line-height:1.85;margin-top:12px}
-.practice-recall{position:relative;align-self:start;color:var(--sub);font-size:14px;min-height:44px;margin:16px 0}
+.practice-face{position:absolute;inset:0;width:100%;height:100%;cursor:zoom-in}
+.practice-face:focus-visible{outline-offset:-4px}
+.practice-art{
+ display:block;width:min(86%,39dvh);width:min(100cqw - 32px,(100cqh - 36px)*.53349);
+ aspect-ratio:916/1717;border-radius:6.55%/3.5%;
+ box-shadow:0 8px 32px #010417b0,0 0 36px color-mix(in srgb,var(--aura) 38%,transparent)
+}
+.practice-art img{border-radius:inherit}
+.practice-lens{
+ position:absolute;right:10px;bottom:10px;display:grid;place-items:center;
+ width:34px;height:34px;border-radius:50%;background:#081029c9;color:#fff3d6;border:1px solid #fff3d640
+}
+.practice-face:hover .practice-lens{background:#303752}
+.practice-panel{min-width:0;display:flex;flex-direction:column;justify-content:center;padding:20px clamp(20px,3vw,40px)}
+.practice-card,.practice-actions,.practice-recall,.practice-tags{display:flex;align-items:center;gap:10px}
+.practice-card,.practice-actions{justify-content:space-between}
+.practice-card h3{font-size:26px;line-height:1.4;letter-spacing:.04em}
+.practice-card .switch button{min-height:38px;padding:7px 12px;gap:4px}
+.practice-symbols{margin:18px 0 22px;border-top:1px solid var(--rule);padding-top:18px;min-height:134px}
+.practice-tags{color:var(--gold);font-size:16px;font-weight:600;line-height:1.5;letter-spacing:.04em}
+.practice-tags span+span:before{
+ content:'';display:inline-block;width:4px;height:4px;margin:0 12px 3px 2px;
+ background:currentColor;transform:rotate(45deg);opacity:.75
+}
+.practice-symbols p{font-size:15px;color:var(--sub);line-height:1.75;margin-top:10px;text-wrap:pretty}
+.practice-symbols .secondary{width:100%;margin-top:10px;color:var(--gold)}
+.practice-recall{position:relative;gap:8px;color:var(--sub);font-size:14px;min-height:44px}
 .practice-recall:before{content:'';width:32px;height:19px;border-radius:24px;background:var(--wash);border:1px solid var(--rule)}
 .practice-recall:after{content:'';position:absolute;left:4px;top:calc(50% - 6.5px);width:13px;height:13px;border-radius:50%;background:var(--sub)}
 .practice-recall[aria-checked=true]:before{background:var(--btn);border-color:var(--btn)}
 .practice-recall[aria-checked=true]:after{transform:translateX(13px);background:var(--white)}
-.practice-actions button{flex:1;min-width:0;padding-inline:10px}
-.practice-actions [data-do=practice-next]{flex-direction:row-reverse}
-.practice-body[aria-busy=true]{pointer-events:none}
+.practice-actions .primary{min-width:52%;padding-inline:12px;flex-direction:row-reverse}
 @media(prefers-reduced-motion:no-preference){
  .practice-recall:after{transition:transform .2s var(--ease-out)}
- .practice-face{animation:practice-in .25s var(--ease-out)}
- @keyframes practice-in{from{opacity:.35;transform:perspective(900px) rotateY(-62deg)}}
+ .practice-art img{animation:practice-in .18s var(--ease-out)}
+ @keyframes practice-in{from{opacity:.42}}
 }
-@media(max-width:640px){
- .practice[open]{width:95vw;--pack-width:clamp(118px,min(50dvh - 227px,51vw),210px);height:min(94dvh,822px);max-height:94dvh}
- .practice .modal-scroll{flex:1}
- .practice-body{display:flex;flex-direction:column;min-height:100%}
- .practice-stage{padding-block:20px;flex:auto}
- .practice-stage:before{background-size:auto 108%,cover}
- .practice-panel{padding:16px 20px 20px;flex:none}
- .practice-intro h3,.practice-card h3{font-size:21px}
- .practice-panel p{font-size:15px;line-height:1.7;margin-top:8px}
- .practice-symbols{min-height:122px;margin-top:12px;padding-top:14px}
- .practice-symbols h4{font-size:17px}
- .practice-recall{margin:4px 0 6px}
+@media(max-width:800px){
+ .practice[open]{--dialog-pad:16px}
+ .practice .modal-top{padding-block:2px}
+ .practice .modal-top h2{font-size:19px}
+ .practice-panel{padding:12px 18px}
+ .practice-card h3{font-size:21px}
+ .practice-card .switch button{padding:6px 9px;min-height:34px}
+ .practice-card .switch .glyph{width:16px}
+ .practice-tags{font-size:15px;gap:7px}
+ .practice-tags span+span:before{margin-inline:1px 8px}
+ .practice-symbols{padding:0;border:0;margin:6px 0 10px;min-height:92px}
+ .practice-symbols p{font-size:14px;line-height:1.55;margin-top:4px}
+ .practice-actions .primary{height:44px}
 }
-@media(max-width:365px), (max-height:700px) and (max-width:640px){
- .practice .modal-top{padding-block:6px}
- .practice[open]{--pack-width:clamp(90px,min(50dvh - 195px,47vw),160px)}
- .practice-stage{padding-block:13px}
- .practice-panel{padding:10px 14px 14px}
- .practice-card .switch button{padding:9px 7px}
- .practice-card .switch .glyph{width:14px}
- .practice-symbols{padding-top:10px;margin-top:8px;min-height:111px}
- .practice-panel p{font-size:14px}
- .practice-recall{margin:0}
+@media(max-width:700px) and (min-height:521px), (max-width:519px){
+ .practice[open]{width:97vw;height:97dvh}
+ .practice-body{grid-template-columns:1fr;grid-template-rows:minmax(235px,1fr) auto}
+ .practice-stage{min-height:0}
+ .practice-stage:before{background-size:auto 110%,cover}
+ .practice-art{width:min(84%,30dvh);width:min(100cqw - 32px,(100cqh - 22px)*.53349)}
+ .practice-panel{padding-top:10px}
 }
-@media(min-width:520px) and (max-height:556px){
- .practice[open]{height:auto;max-height:96dvh;--pack-width:clamp(96px,min(36dvh,23vw),184px)}
- .practice .modal-top{padding-block:4px}
- .practice-body{display:grid;grid-template-columns:40% 60%}
- .practice-stage{padding-block:12px}
- .practice-panel{padding:10px 15px}
- .practice-card h3,.practice-intro h3{font-size:20px}
- .practice-card .switch button{padding:8px;gap:3px}
- .practice-panel p{font-size:14px;line-height:1.55;margin-top:6px}
- .practice-symbols{min-height:102px;padding-top:8px;margin-top:8px}
- .practice-symbols h4{font-size:16px}
- .practice-recall{margin:0}
- .practice-actions button{height:42px}
+@media(max-width:365px),(max-height:700px) and (max-width:700px){
+ .practice-panel{padding:7px 12px 9px}
+ .practice-symbols{margin:3px 0 6px;min-height:85px}
+ .practice-tags{font-size:14px}
+ .practice-symbols p{font-size:13px}
+ .practice-card h3{font-size:19px}
+ .practice-card .switch button{padding-inline:7px}
+ .practice-lens{width:30px;height:30px;right:7px;bottom:7px}
+}
+@media(min-width:520px) and (max-height:520px){
+ .practice[open]{height:98dvh;--dialog-pad:16px}
+ .practice .modal-top{padding-block:0}
+ .practice-body{grid-template-columns:43% 57%}
+ .practice-stage{min-height:215px}
+ .practice-panel{padding:8px 16px}
+ .practice-art{width:min(100cqw - 28px,(100cqh - 18px)*.53349)}
+ .practice-symbols{min-height:92px;border:none;margin:6px 0;padding:0}
+ .practice-symbols p{font-size:14px;line-height:1.55;margin-top:4px}
+}
+.practice-expanded[open]{width:min(99vw,1100px);height:98dvh}
+.practice-expanded .practice-body{grid-template-columns:1fr;grid-template-rows:1fr}
+.practice-expanded .practice-panel{display:none}
+.practice-expanded .practice-face{cursor:zoom-out}
+.practice-expanded .practice-art{width:min(96%,45dvh);width:min(100cqw - 12px,(100cqh - 12px)*.53349)}
+/* Wide screens already show almost the full viewport height in study mode.
+   Allow scrolling through a larger print there, keeping the close control fixed. */
+@media(min-width:701px),(min-width:520px) and (max-height:520px){
+ .practice-expanded .practice-stage{min-height:min(135dvh,165vw,1460px)}
+}
+@media(display-mode:standalone){
+ .practice[open]{top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom);
+  max-height:calc(98dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 }
