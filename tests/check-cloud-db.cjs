@@ -246,11 +246,70 @@ async function test(db) {
   assert.deepEqual((await write(spread,61,{...full,querent:''})).row.value,full);
   assert.equal((await write(spread,62,null)).row.value,null);
   assert.deepEqual((await write(spread,63,firstExtra.row.value)).row.value,clarified);
+
+  const beforeDeal=await all(), beforeDealHistory=await history(spread);
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync(path.resolve(__dirname,
+    '../supabase/migrations/20261227093151_spread_concealed.sql'),'utf8'));
+  const deal='spreads/'+'c'.repeat(32);
+  const second={card:'P14',reversed:false}, left={slot:0,...card}, right={slot:1,...second};
+  const empty={...reading,cards:[null,null]};
+  const dealt={...empty,concealed:[left,right]};
+  await db.exec('set role anon');
+  await denied(write(deal,0,dealt));
+  await db.exec('set role authenticated');
+  await login(other);
+  await denied(write(deal,0,dealt));
+  await login(owner);
+  await denied(get("select mw_private.valid('spreads/a',null) as data"));
+  await denied(get("select mw_private.valid_before_concealed('spreads/a',null) as data"));
+  assert.deepEqual(await all(),beforeDeal);
+  assert.deepEqual(await history(spread),beforeDealHistory);
+  await invalid(write(day,7,{...expanded,concealed:[]}));
+  await invalid(write(template,2,{...layout,concealed:[left]}));
+  for(const concealed of [null,{},0,'',[null],[false],[{}],[card],[{...left,unknown:1}],
+      [{...left,reversed:1}],[{...left,card:'P15'}],[right,left],[left,{...right,slot:0}],
+      [left,{...right,card:card.card}],[left,right,extra],
+      ...[2,15,-1,0.5,'0',null,{},[],false].map(slot=>[{...left,slot}])])
+    await invalid(write(deal,0,{...empty,concealed}));
+  await invalid(write(deal,0,{...reading,concealed:[{...right,slot:0}]}));
+  await invalid(write(deal,0,{...reading,concealed:[{...left,slot:1}]}));
+  await invalid(write(deal,0,{...dealt,clarifiers:[extra]}));
+  await invalid(write(deal,0,{...reading,concealed:[right],clarifiers:[{...linked,slot:1}]}));
+  await invalid(write(deal,0,{...reading,concealed:[right],clarifiers:[{...extra,...second}]}));
+  assert.deepEqual(await all(),beforeDeal);
+  const faceDown=await write(deal,0,{...dealt,querent:'',clarifiers:[]});
+  assert.deepEqual(faceDown.row.value,dealt);
+  // Prior clients may edit notes but cannot overwrite or reuse an unseen card.
+  const annotated=await put(deal,1,{...empty,notes:'准备翻牌'});
+  assert.deepEqual(annotated.row.value,{...dealt,notes:'准备翻牌'});
+  await invalid(put(deal,2,reading));
+  await invalid(write(deal,2,{...reading,querent:'',clarifiers:[]}));
+  const partialDeal={...named,cards:[null,second],concealed:[left],clarifiers:[{...linked,slot:1}]};
+  const firstReveal=await write(deal,2,partialDeal);
+  assert.deepEqual(firstReveal.row.value,partialDeal);
+  assert.deepEqual(await write(deal,2,{...empty,concealed:[]}),{ok:false,row:firstReveal.row});
+  assert.deepEqual(await put(deal,3,{...empty,cards:[null,second]}),firstReveal);
+  await invalid(write(deal,3,{...partialDeal,clarifiers:[{...extra,...card}]}));
+  await invalid(put(deal,3,{...reading,cards:[null,card]}));
+  const revealed={...partialDeal,cards:[card,second]};
+  delete revealed.concealed;
+  const lastReveal=await write(deal,3,{...revealed,concealed:[]});
+  assert.deepEqual(lastReveal.row.value,revealed);
+  assert.deepEqual((await history(deal)),[lastReveal.row,firstReveal.row,annotated.row,faceDown.row]);
+  assert.equal((await write(deal,4,null)).row.value,null);
+  assert.deepEqual((await write(deal,5,dealt)).row.value,dealt);
+  assert.deepEqual((await write(deal,6,{...empty,concealed:[]})).row.value,empty);
+  // Custom layouts can reserve all 15 slots, including index 14.
+  const positions=remaining.slice(0,15).map((_,i)=>({label:String(i),x:i%7,y:Math.floor(i/7)}));
+  const large={...empty,layout:{...layout,positions},cards:positions.map(()=>null),
+    concealed:remaining.slice(0,15).map((c,slot)=>({...c,slot}))};
+  assert.deepEqual((await write(deal,7,large)).row.value,large);
   await db.exec(`reset role; delete from auth.identities where user_id='${owner}'; set role authenticated;`);
   await denied(pull);
   await denied(put(day,4,null));
   await denied(history(day));
-  console.log('Passed PostgreSQL migration, account isolation, RLS, clarifiers, legacy writes, revision conflicts, deletion and recovery.');
+  console.log('Passed PostgreSQL migration, account isolation, RLS, clarifiers, concealed deals, reveals, legacy writes, revision conflicts, deletion and recovery.');
 }
 
 (async () => {

@@ -72,7 +72,6 @@
   position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   box-shadow:inset 0 0 0 1px #fff4ce,0 0 12px #ffcf69ae,0 0 29px var(--aura)
 }
-.sp-slot[data-next] .sp-position b{color:#ffe3a8;text-shadow:0 0 8px #fcbe698a}
 @media(prefers-reduced-motion:reduce){
   .draw-ritual,.landing-light{display:none}
 }

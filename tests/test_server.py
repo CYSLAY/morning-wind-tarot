@@ -334,6 +334,50 @@ class JournalTests(unittest.TestCase):
         self.api(IMPORT, 'POST', dict(data, spreads=[dict(READING, id='f' * 32)]))
         self.assertEqual(self.api(SNAPSHOT)['spreads'][0]['clarifiers'], all_cards[:-1])
 
+    def test_concealed_deal(self):
+        first = dict(slot=0, **CARD)
+        other = dict(card='C10', reversed=True)
+        last = dict(slot=1, **other)
+        both = dict(READING, cards=[None, None], concealed=[first, last])
+        saved = self.api(SPREAD, 'PUT', both)
+        self.assertEqual(saved['concealed'], [first, last])
+        # An older editor can still change notes but cannot deal into a hidden slot.
+        legacy = dict(READING, rev=saved['rev'], notes='修改过的问题')
+        self.api(SPREAD, 'PUT', legacy, expected=400)
+        updated = self.api(SPREAD, 'PUT', dict(legacy, cards=[None, None]))
+        self.assertEqual(updated['concealed'], saved['concealed'])
+        self.api(SPREAD, 'PUT', dict(saved, concealed=[]), expected=409)
+        # Reveal the second card first; a clarifier may target only that card.
+        extra = dict(slot=1, card='M05', reversed=False)
+        one = dict(updated, cards=[None, other], concealed=[first], clarifiers=[extra])
+        partial = self.api(SPREAD, 'PUT', one)
+        for changes in [dict(clarifiers=[dict(extra, slot=0)]), dict(clarifiers=[dict(extra, card='M00')]),
+                        dict(concealed=[dict(first, card='C10')]), dict(concealed=[dict(first, card='M05')])]:
+            self.api(SPREAD, 'PUT', dict(partial, **changes), expected=400)
+        self.assertEqual(self.api()['spreads'][ITEM_ID], partial)
+        done = self.api(SPREAD, 'PUT', dict(partial, cards=[CARD, other], concealed=[]))
+        self.assertNotIn('concealed', done)
+        self.assertEqual(done['clarifiers'], [extra])
+        self.assertEqual(self.api(SPREAD, 'PUT', dict(done, concealed=[])), done)
+
+    def test_concealed_backup_and_validation(self):
+        first, last = dict(slot=0, **CARD), dict(slot=1, card='P07', reversed=True)
+        reading = dict(READING, cards=[None, None], id=ITEM_ID)
+        data = dict(name='晨风塔罗', schemaVersion=2, entries=[])
+        for hidden in [None, {}, [None], [CARD], [dict(first, extra=0)], [first, first],
+                       [last, first], [first, dict(last, card='M00')], [dict(last, reversed=0)],
+                       [dict(last, card='S15')], *[[dict(first, slot=i)] for i in [None, -1, True, '0', 2, 0.5]]]:
+            item = dict(reading, concealed=hidden)
+            self.api(SPREAD, 'PUT', item, expected=400)
+            self.api(IMPORT, 'POST', dict(data, spreads=[item]), expected=400)
+        self.assertFalse(self.api()['spreads'])
+        dealt = dict(reading, concealed=[first, last])
+        self.api(SPREAD, 'PUT', dict(dealt, clarifiers=[dict(slot=None, card='S02', reversed=False)]), expected=400)
+        self.api(IMPORT, 'POST', dict(data, spreads=[dealt]))
+        self.assertEqual(self.api()['spreads'][ITEM_ID]['concealed'], [first, last])
+        self.api(IMPORT, 'POST', dict(data, spreads=[dict(READING, id='f' * 32)]))
+        self.assertEqual(self.api(SNAPSHOT)['spreads'][0]['concealed'], [first, last])
+
     def test_spread_validation(self):
         for key in ['a' * 31, '1' * 33, 'A' * 32, 'z' * 32, '../templates/' + ITEM_ID, ITEM_ID + '/']:
             self.api('/api/spreads/' + key, 'PUT', READING, expected=404)

@@ -105,6 +105,8 @@ function mock(){
       if(value.querent==='')delete value.querent;
       assert.ok(Array.isArray(value.clarifiers),'clarifiers are always explicit on new-client spread writes');
       if(!value.clarifiers.length)delete value.clarifiers;
+      assert.ok(Array.isArray(value.concealed),'the deal must be explicit on new-client spread writes');
+      if(!value.concealed.length)delete value.concealed;
     }else assert.ok(!Object.hasOwn(value||{},'querent'));
     const row={key,rev:rev+1,value,at:new Date().toISOString()};
     if(!logs.has(key))logs.set(key,[]);
@@ -309,7 +311,7 @@ async function upgradeAndInsights(browser){
   const up='insights/M18-0',down='insights/M18-1';
   const value=({id,date,rev,updatedAt,...v})=>v;
   const prior=await pc.state();
-  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),6);
+  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),7);
   assert.deepEqual(prior.entries[date],legacy.days[0]);
   assert.deepEqual(prior.spreads[spreadID],legacy.spreads[0]);
   assert.deepEqual(prior.templates[templateID],legacy.templates[0]);
@@ -402,7 +404,7 @@ async function upgradeAndInsights(browser){
   assert.deepEqual(await versions(down),[reversed]);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v3 → v6 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
+  console.log('v3 → v7 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
 }
 
 async function spreadQuerent(browser){
@@ -424,7 +426,7 @@ async function spreadQuerent(browser){
     spreads:[{...old,id:spreadID,...reading},{...old,id:editedID,...reading,rev:old.rev+1,notes}],
     bases:[key,editedKey].map(k=>({key:k,rev:server.latest(k).rev,localRev:old.rev}))
   },true,4);
-  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),6);
+  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),7);
   assert.equal((await phone.state()).spreads[spreadID].querent,undefined);
   await phone.settings();await phone.click('cloud-enable');
   await phone.p.waitForFunction(()=>Cloud.status().enabled&&!Cloud.status().busy);
@@ -457,7 +459,7 @@ async function spreadQuerent(browser){
   assert.deepEqual(server.logs.get(key).map(r=>r.value.querent),[named.querent,renamed.querent,undefined]);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v4 → v6 spread names, legacy hydration, conflict protection, rename and explicit clearing passed');
+  console.log('v4 → v7 spread names, legacy hydration, conflict protection, rename and explicit clearing passed');
 }
 
 async function spreadClarifiers(browser){
@@ -516,7 +518,74 @@ async function spreadClarifiers(browser){
   assert.deepEqual((await pc.state()).spreads[spreadID].clarifiers,changed);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v5 → v6 spread clarifiers, validation, hydration, editing, clearing and restore passed');
+  console.log('v5 → v7 spread clarifiers, validation, hydration, editing, clearing and restore passed');
+}
+
+async function concealedDeal(browser){
+  const server=mock(),pc=await client(browser,server,1280,{});
+  const key='spreads/'+spreadID,editedID='f'.repeat(32),editedKey='spreads/'+editedID;
+  const first=reading.cards[0],second={card:'M21',reversed:false},extra={slot:1,card:'P12',reversed:true};
+  const pair=[{slot:0,...first},{slot:1,...second}];
+  const empty={...reading,cards:[null,null],querent:'甲'},dealt={...empty,concealed:pair};
+  await pc.enable();
+  for(const concealed of [null,{},[null],[first],[{...pair[1],other:1}],[pair[1],pair[0]],
+    [pair[0],{...pair[1],slot:0}],[pair[0],{slot:1,...first}],[{...pair[0],card:'S15'}],
+    [{...pair[0],reversed:1}],...[null,-1,2,0.5,false,'0'].map(slot=>[{...pair[1],slot}])]){
+    await assert.rejects(pc.write(key,{...empty,rev:0,concealed}));
+  }
+  await assert.rejects(pc.write(key,{...dealt,rev:0,clarifiers:[{...extra,slot:null}]}));
+  const saved=await pc.write(key,{...dealt,rev:0});
+  await pc.write(editedKey,{...dealt,rev:0});await pc.sync();
+  assert.deepEqual(server.latest(key).value,dealt);
+  assert.deepEqual(await pc.write(key,{...empty,rev:saved.rev}),saved);
+  await assert.rejects(pc.write(key,{...reading,rev:saved.rev}),'legacy writes must not overwrite a dealt card');
+
+  // A v6 device could accept the same cloud revision without understanding concealed.
+  const phone=await client(browser,server,390,{
+    spreads:[{...old,id:spreadID,...empty},{...old,id:editedID,...empty,rev:old.rev+1,notes:'离线编辑'}],
+    bases:[key,editedKey].map(k=>({key:k,rev:server.latest(k).rev,localRev:old.rev,querentAware:true,clarifiersAware:true}))
+  },true,6);
+  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),7);
+  await phone.settings();await phone.click('cloud-enable');
+  await phone.p.waitForFunction(()=>Cloud.status().enabled&&!Cloud.status().busy);
+  const rows=(await phone.state()).spreads;
+  assert.deepEqual(rows[spreadID].concealed,pair);
+  assert.equal(rows[editedID].notes,'离线编辑');
+  assert.deepEqual(await phone.p.evaluate(()=>Cloud.conflicts().map(c=>c.key)),[editedKey]);
+  assert.equal(server.calls.filter(c=>c.device===phone.device&&c.proc==='mw_put').length,0);
+  await phone.click('cloud-review');
+  const preview=await phone.p.locator('.cloud-log').innerText();
+  assert.match(preview,/待翻开/);assert.doesNotMatch(preview,/世界|M21|权杖三|W03/);
+  await phone.close();await phone.p.evaluate(()=>Cloud.resolve(Cloud.conflicts()[0],false));
+  assert.deepEqual((await phone.state()).spreads[editedID].concealed,pair);
+
+  // Reveal the second slot offline. Neither a supplemental card nor an older
+  // client can overwrite the remaining face-down card or expose its identity.
+  const partial={...rows[spreadID],cards:[null,second],concealed:[pair[0]],clarifiers:[extra]};
+  for(const bad of [{...extra,slot:0},{...extra,card:first.card},{...extra,card:second.card}]){
+    await assert.rejects(phone.write(key,{...partial,clarifiers:[bad]}));
+  }
+  await phone.offline(true);
+  const opened=await phone.write(key,partial);
+  assert.deepEqual(await phone.write(key,{...empty,cards:opened.cards,rev:opened.rev}),opened);
+  await assert.rejects(phone.write(key,{...empty,cards:[first,second],rev:opened.rev}));
+  assert.deepEqual(server.latest(key).value,dealt);
+  await phone.offline(false);await phone.sync();await pc.sync();
+  const received=(await pc.state()).spreads[spreadID];
+  assert.deepEqual(received.concealed,[pair[0]]);
+  assert.deepEqual(received.clarifiers,[extra]);
+  const done=await pc.write(key,{...received,cards:[first,second],concealed:[]});
+  assert.ok(!Object.hasOwn(done,'concealed'));
+  assert.deepEqual(await pc.write(key,{...done,concealed:[]}),done);
+  await pc.sync();await phone.sync();
+  assert.ok(!Object.hasOwn((await phone.state()).spreads[spreadID],'concealed'));
+  assert.deepEqual(server.latest(key).value.cards,[first,second]);
+  const [latest,prior]=await phone.p.evaluate(key=>Cloud.versions(key),key);
+  await phone.p.evaluate(([row,rev])=>Cloud.restore(row,rev),[prior,latest.rev]);
+  await pc.sync();assert.deepEqual((await pc.state()).spreads[spreadID].concealed,[pair[0]]);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('v6 → v7 deal validation, hydration, masked conflicts, offline reveals, clearing and restore passed');
 }
 
 async function sameDay(browser){
@@ -753,7 +822,8 @@ async function waitUntil(condition,label,timeout=10000){
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
   try{
-    await run(browser,server);await upgradeAndInsights(browser);await spreadQuerent(browser);await spreadClarifiers(browser);await sameDay(browser);
+    await run(browser,server);await upgradeAndInsights(browser);await spreadQuerent(browser);await spreadClarifiers(browser);
+    await concealedDeal(browser);await sameDay(browser);
     await retryEnrollment(browser);await daySyncLink(browser);
     await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
     await siblingTabs(browser);

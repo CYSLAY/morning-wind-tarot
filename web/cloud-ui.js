@@ -71,7 +71,7 @@ const CloudUI=(()=>{
     if('summary' in v)return [v.keywords&&'关键词　'+v.keywords,v.summary||'尚未填写个人牌意'].filter(Boolean).join('\n');
     if(v.card)return [face(v),v.morning&&'第一印象　'+v.morning,v.verdict&&verdictLabels[v.verdict],v.pinned&&'代表记录',v.events&&'现实事件　'+v.events,v.reflection&&'我的解读　'+v.reflection].filter(Boolean).join('\n');
     if(v.cards)return [v.querent&&'问卜人　'+v.querent,v.question,v.time.replace('T',' ')+'  '+v.layout.name,
-      ...v.cards.map((c,i)=>v.layout.positions[i].label+'　'+face(c)),
+      ...v.cards.map((c,i)=>v.layout.positions[i].label+'　'+(v.concealed?.some(x=>x.slot===i)?'待翻开':face(c))),
       ...(v.clarifiers||[]).map(c=>'补牌 · '+(c.slot===null?'整个牌阵':v.layout.positions[c.slot].label)+'　'+face(c)),
       v.notes].filter(Boolean).join('\n');
     return [v.name,...v.positions.map((p,i)=>(i+1)+'　'+p.label+'　'+(p.y+1)+' 行 '+(p.x+1)+' 列')].join('\n');

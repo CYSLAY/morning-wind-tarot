@@ -98,7 +98,7 @@ async function test(browser,width){
     }));
     const unchanged=async step=>{
       assert.equal(before.version,5);
-      assert.deepEqual(await snapshot(p),{...before,version:6},step);
+      assert.deepEqual(await snapshot(p),{...before,version:7},step);
       assert.deepEqual(errors,[],step);
     };
     const entries=p.locator('#sp-list .sp-entry');

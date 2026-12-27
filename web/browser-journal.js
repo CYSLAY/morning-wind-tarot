@@ -16,9 +16,9 @@ const journalStorage = (() => {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
         let request, abandoned = false;
-        // v6 retires old tabs before they can drop clarifiers on a local write.
+        // v7 retires old tabs before they can overwrite a face-down deal.
         // All object stores and existing records stay in place.
-        try { request = indexedDB.open(name, 6); } catch { reject(failure()); return; }
+        try { request = indexedDB.open(name, 7); } catch { reject(failure()); return; }
         const fail = error => {
           abandoned = true;
           clearTimeout(timer);
@@ -105,8 +105,16 @@ const journalStorage = (() => {
         Object.keys(item).length === 3, '请选择已有主牌的牌位，或为整个牌阵补牌。');
       return { slot, ...take(item) };
     });
+    const hidden = Object.hasOwn(body, 'concealed') ? body.concealed : [];
+    check(Array.isArray(hidden) && hidden.length <= cards.length, '请检查待翻开的牌数。');
+    const concealed = Array.from(hidden, (item, i) => {
+      const slot = item?.slot;
+      check(Number.isInteger(slot) && cards[slot] === null && (!i || hidden[i-1].slot < slot) &&
+        Object.keys(item).length === 3, '待翻开的牌须按牌位顺序排列，不能覆盖已有牌面。');
+      return { slot, ...take(item) };
+    });
     return { question: text(body.question, 500), time, notes: text(body.notes, 10000), layout: snapshot, cards,
-      ...querent && { querent }, ...clarifiers.length && { clarifiers } };
+      ...querent && { querent }, ...clarifiers.length && { clarifiers }, ...concealed.length && { concealed } };
   }
 
   async function api(path, method = 'GET', body) {
@@ -164,18 +172,21 @@ const journalStorage = (() => {
         }
         if (collection === 'spreads' && fields && current) {
           if (current.querent && !Object.hasOwn(body, 'querent')) fields.querent = current.querent;
-          // A legacy client cannot clear a supplemental draw or retarget it to a different card.
-          if (current.clarifiers && !Object.hasOwn(body, 'clarifiers')) {
+          // A legacy client cannot overwrite an unrevealed card or retarget a clarifier.
+          const keepExtras = current.clarifiers && !Object.hasOwn(body, 'clarifiers');
+          const keepDeal = current.concealed && !Object.hasOwn(body, 'concealed');
+          if (keepExtras || keepDeal) {
             try {
-              check(current.clarifiers.every(({slot}) => slot === null ||
+              check(!keepExtras || current.clarifiers.every(({slot}) => slot === null ||
                 current.cards[slot].card === fields.cards[slot]?.card), '原牌位已有补牌，请重新打开牌阵后操作。');
-              fields = spread({...fields, clarifiers:current.clarifiers});
+              fields = spread({...fields, ...keepExtras && {clarifiers:current.clarifiers},
+                ...keepDeal && {concealed:current.concealed}});
             } catch (error) { reject(error); return; }
           }
         }
         // Cleared optional fields are absent in the normalized document.
         if (!daily && current && fields && fields.querent === current.querent &&
-            !!fields.clarifiers === !!current.clarifiers &&
+            !!fields.clarifiers === !!current.clarifiers && !!fields.concealed === !!current.concealed &&
             Object.keys(fields).every(key =>
             JSON.stringify(fields[key]) === JSON.stringify(current[key]))) {
           result = current;

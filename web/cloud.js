@@ -138,7 +138,7 @@ const Cloud = (() => {
   function equal(a,b){return JSON.stringify(a)===JSON.stringify(b)}
   async function put(who,key,rev,value,allowConflict=false){
     // Empty values explicitly clear optional fields. Older tabs omit them.
-    const doc=key.startsWith('spreads/')&&value?{querent:'',clarifiers:[],...value}:value;
+    const doc=key.startsWith('spreads/')&&value?{querent:'',clarifiers:[],concealed:[],...value}:value;
     const result=await rpc(who,'put',{p_key:key,p_rev:rev,p_value:doc});
     assert(typeof result?.ok==='boolean'&&result.row?.key===key,'无法核实云端写入，请重试。');
     const item=parse(result.row);
@@ -200,6 +200,7 @@ const Cloud = (() => {
       if(base&&key.startsWith('spreads/')){
         if(!base.querentAware)unseen.push('querent');
         if(!base.clarifiersAware)unseen.push('clarifiers');
+        if(!base.concealedAware)unseen.push('concealed');
       }
       if(base&&key.startsWith('entries/')&&!base.reviewAware)unseen.push('morning','verdict','pinned');
       const extended=unseen.some(field=>r?.value?.[field]);

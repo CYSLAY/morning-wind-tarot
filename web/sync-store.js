@@ -108,7 +108,7 @@ const SyncStore = (() => {
                 }
                 if(current!==localRev)stale=true;
                 bases.set(key,{key,rev,localRev:acknowledged,...kind==='entries'&&{reviewAware:true},
-                  ...kind==='spreads'&&{querentAware:true,clarifiersAware:true}});
+                  ...kind==='spreads'&&{querentAware:true,clarifiersAware:true,concealedAware:true}});
               }
               if(!--remaining){
                 meta.put([...bases.values()],'bases');

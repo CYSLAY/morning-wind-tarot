@@ -139,12 +139,26 @@ def checked_spread(data):
         if slot is not None and (type(slot) is not int or not 0 <= slot < len(cards) or not cards[slot]):
             raise ValueError('请选择已有主牌的牌位，或为整个牌阵补牌。')
         clarifiers.append(dict(slot=slot, **take(item)))
+    hidden = data.get('concealed', [])
+    if not isinstance(hidden, list) or len(hidden) > len(cards):
+        raise ValueError('请检查待翻开的牌数。')
+    concealed = []
+    for item in hidden:
+        if not isinstance(item, dict) or set(item) != {'slot', 'card', 'reversed'}:
+            raise ValueError('请检查待翻开的牌面、方向和对应牌位。')
+        slot = item['slot']
+        if (type(slot) is not int or not 0 <= slot < len(cards) or cards[slot] is not None
+                or (concealed and concealed[-1]['slot'] >= slot)):
+            raise ValueError('待翻开的牌须按牌位顺序排列，不能覆盖已有牌面。')
+        concealed.append(dict(slot=slot, **take(item)))
     fields = dict(question=checked_text(data.get('question'), 500), time=time,
                   notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
     if querent:
         fields['querent'] = querent
     if clarifiers:
         fields['clarifiers'] = clarifiers
+    if concealed:
+        fields['concealed'] = concealed
     return fields
 
 
@@ -301,7 +315,11 @@ class Journal:
                             if slot is not None and (slot >= len(fields['cards']) or not fields['cards'][slot]
                                                      or fields['cards'][slot]['card'] != current['cards'][slot]['card']):
                                 raise ValueError('原牌位已有补牌，请重新打开牌阵后操作。')
-                        fields = checked_spread(dict(fields, clarifiers=current['clarifiers']))
+                        fields['clarifiers'] = current['clarifiers']
+                    if 'concealed' not in data and current.get('concealed'):
+                        fields['concealed'] = current['concealed']
+                    if 'clarifiers' not in data or 'concealed' not in data:
+                        fields = checked_spread(fields)
                 if VALIDATORS[collection](current) == fields:
                     return current
             return self._append_item(db, collection, item_id, last + 1, fields)

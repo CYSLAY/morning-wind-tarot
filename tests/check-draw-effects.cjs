@@ -88,12 +88,25 @@ async function check(browser,mobile){
     await p.waitForSelector('.sp-stack .is-mixing');
     await p.waitForFunction(()=>document.querySelector('#sp-draw-prompt')?.textContent.includes('已洗牌'));
     await progress(0);
-    await draw(next,slot(0)+'.is-up');await progress(1);
+    await tap(next);
+    await p.waitForFunction(()=>document.querySelectorAll('.sp-slot.is-down').length===3);
+    const deal=await p.evaluate(()=>{
+      const cards=[...document.querySelectorAll('.sp-slot.is-down .sp-card')];
+      const flights=cards.map(c=>c.getAnimations().some(a=>a.effect.getKeyframes().some(f=>f.transform?.includes('translate'))));
+      cards[0].closest('button').click();
+      return flights;
+    });
+    assert.deepEqual(deal,[true,true,true]);
+    await p.waitForFunction(()=>!turning&&!Spreads.pending());
+    await progress(0);
+    assert.equal(await p.locator('.sp-slot .cover img[src="twin-orbit-stars.webp"]').count(),3);
+    assert.equal(await p.locator('.sp-slot .reveal img').count(),0);
+    assert.ok(await p.locator(next).isHidden());
     let saved;
-    for(const i of [1,2]){
-      assert.ok((await p.innerText(next)).includes('抽第 '+(i+1)+' 张'));
-      await draw(next,slot(i)+'.is-up');
-      saved=await progress(i+1);
+    for(const [n,i] of [2,0,1].entries()){
+      await draw(slot(i)+'.is-down',slot(i)+'.is-up');
+      saved=await progress(n+1);
+      assert.equal(await p.locator('.sp-slot.is-down').count(),2-n);
     }
     assert.ok(await p.locator(next).isHidden());
     await click('sp-add');await p.selectOption('#sp-target','1');
@@ -114,10 +127,12 @@ async function check(browser,mobile){
     await tap(next);await tap('[data-id="M08"]');await click('confirm');
     await p.waitForSelector(slot(0)+'.is-up');await progress(1);
     await tap('[data-do="sp-mode"][data-kind="draw"]');
-    await tap(next);await p.waitForSelector('.draw-ritual');expected++;
+    await tap(next);await p.waitForFunction(()=>!turning&&!Spreads.pending());
+    assert.equal(await p.locator('.sp-slot.is-down').count(),2);
+    await tap(slot(1));await p.waitForSelector('.draw-ritual');expected++;
     await p.emulateMedia({reducedMotion:'reduce'});
     await p.waitForSelector(slot(1)+'.is-up');await progress(2);
-    await tap(next);await p.waitForSelector(slot(2)+'.is-up');await progress(3);
+    await tap(slot(2));await p.waitForSelector(slot(2)+'.is-up');await progress(3);
     await emptyDay('2027-03-02');
     await tap(back);await p.waitForSelector(face);await clean();
     assert.deepEqual(errors,[]);

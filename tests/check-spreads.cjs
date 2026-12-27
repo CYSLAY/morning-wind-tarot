@@ -27,6 +27,89 @@ async function run(test){
   }finally{await browser.close()}
 }
 
+// Visible backs must not reveal the reserved face, even through the list,
+// image URL, CSS orientation, modifier badges or accessibility label.
+async function covered(p,indices){
+  const slots=p.locator('#sp-table .sp-slot.is-down');
+  assert.deepEqual(await slots.evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.index))),indices);
+  assert.equal(await slots.locator('img.art[src="twin-orbit-stars.webp"]').count(),indices.length);
+  assert.equal(await slots.locator('img.reverse,.sp-orient,.sp-tags,img[src*="cards/"]').count(),0);
+  for(const label of await slots.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label')))){
+    assert.ok(label);assert.doesNotMatch(label,/正位|逆位/);
+  }
+}
+
+async function deal({p,click,width}){
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await width(390,844);
+  await p.goto(base+'#spreads');await click('sp-new');
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const records=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
+  const first=async()=>(await records())[0];
+  const up=()=>p.locator('.sp-slot.is-up').count();
+  await click('sp-shuffle');await wait();
+  assert.deepEqual(await records(),[],'shuffling reserves no reading until dealt');
+  await click('sp-next');await wait();
+  const dealt=await first();
+  assert.equal(dealt.rev,1,'one write for the entire spread');
+  assert.deepEqual(dealt.cards,[null,null,null]);
+  assert.deepEqual(dealt.concealed.map(c=>c.slot),[0,1,2]);
+  assert.ok(dealt.concealed.every(c=>typeof c.reversed==='boolean'));
+  assert.equal(new Set(dealt.concealed.map(c=>c.card)).size,3);
+  assert.equal(await up(),0);
+  assert.equal(await p.locator('.sp-stock,[data-do=sp-next],[data-do=sp-mode],[data-do=sp-add]').count(),0);
+  await covered(p,[0,1,2]);
+  await click('sp-view');await covered(p,[0,1,2]);
+  await click('sp-history');await p.waitForSelector('#sp-list');
+  const entry=p.locator('.sp-entry');
+  assert.equal(await entry.locator('img[src*="cards/"]').count(),0);
+  await click('sp-unfinished');assert.equal(await entry.count(),1);
+  for(const {card} of dealt.concealed){
+    await p.fill('#sp-search',card);assert.equal(await entry.count(),0,'no face leaked in search');
+  }
+  await p.reload();await click('sp-open');await p.waitForSelector('.sp-board');
+  await covered(p,[0,1,2]);assert.deepEqual(await first(),dealt);
+
+  // Tapping in any order reveals the stored identity and direction, never a new draw.
+  const cards=dealt.cards.slice(),reserved=dealt.concealed;
+  for(const j of [2,0,1]){
+    await click('sp-slot',j);await wait();
+    const {card,reversed}=reserved[j];
+    cards[j]={card,reversed};
+    const pending=reserved.filter(c=>!cards[c.slot]);
+    const saved=await first();
+    assert.deepEqual(saved.cards,cards);
+    assert.equal(saved.rev,dealt.rev+3-pending.length);
+    if(pending.length)assert.deepEqual(saved.concealed,pending);
+    else assert.ok(!Object.hasOwn(saved,'concealed'));
+    await covered(p,pending.map(c=>c.slot));
+    const img=p.locator('.sp-slot.is-up[data-index="'+j+'"] img.art');
+    assert.ok((await img.getAttribute('src')).includes('/'+card+'.webp'));
+    assert.equal(await img.evaluate(el=>el.classList.contains('reverse')),reversed);
+    if(j!==2)continue;
+    await click('sp-slot',j);await click('inspectZoom');await p.waitForSelector('.zoom');
+    const title=await p.innerText('#dialogTitle');
+    await p.keyboard.press('ArrowRight');assert.equal(await p.innerText('#dialogTitle'),title);
+    await click('close');await p.waitForSelector('.details');await click('close');
+    await click('sp-add');await click('sp-extra-pick');
+    assert.equal(await p.locator('.picker .tile').count(),77,'the picker must not reveal reserved cards by omission');
+    await p.locator('.picker .tile[data-id="'+pending[0].card+'"]').click();
+    await click('confirm');await wait();
+    assert.deepEqual(await first(),saved,'a physical clarifier cannot duplicate an unturned card');
+    await click('close');
+    await p.reload();await p.waitForSelector('.sp-entry');
+    assert.equal(await entry.locator('img[src*="cards/"]').count(),1);
+    await p.fill('#sp-search',pending[0].card);assert.equal(await entry.count(),0);
+    await p.fill('#sp-search',card);assert.equal(await entry.count(),1);
+    await click('sp-open');await p.waitForSelector('.sp-slot.is-up');
+    await covered(p,[0,1]);assert.deepEqual(await first(),saved);
+    await click('sp-view');await covered(p,[0,1]);
+  }
+  assert.equal(await up(),3);
+  assert.equal((await records()).length,1);
+  console.log('One saved deal, face-down privacy, arbitrary reveals, partial reload and duplicate prevention passed');
+}
+
 async function flows({p,click,width}){
   const state=()=>p.evaluate(()=>api('state'));
   const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
@@ -45,10 +128,25 @@ async function flows({p,click,width}){
   const ask='我该怎样安排下个月的学习计划？';
   await p.fill('#sp-time','2026-12-16T08:35');
   await p.fill('#sp-question',ask);
-  await p.locator('.sp-slot').nth(2).evaluate(el=>{el.click();el.previousElementSibling.click();el.previousElementSibling.click()});
+  const rapid=()=>p.evaluate(()=>{
+    document.querySelector('.sp-slot[data-index="2"]').click();
+    document.querySelector('.sp-slot[data-index="1"]')?.click();
+    document.querySelector('.sp-slot[data-index="1"]')?.click();
+  });
+  await rapid();await wait();
+  assert.equal(await filled(),0,'dealing from an empty list slot must not reveal it');
+  await covered(p,[0,1,2]);
+  await rapid();
   await wait();
   assert.equal(await filled(),1,'only one flip until the animation settles');
-  assert.equal(await slots().nth(2).getAttribute('class'),'sp-slot is-up');
+  await covered(p,[0,1]);
+  assert.ok(await slots().nth(2).evaluate(el=>el.classList.contains('is-up')));
+  await p.emulateMedia({reducedMotion:'reduce'});
+  // Free two positions, then fill one manually and deal the other again.
+  for(const i of [1,0]){
+    await click('sp-slot',i);await wait();
+    await click('sp-slot',i);await click('sp-clear');await click('sp-confirm-clear');await wait();
+  }
   await click('sp-mode',1);await click('sp-slot',0);
   const pinned=(await slots().nth(2).locator('img').getAttribute('src')).split('/').pop().split('.')[0];
   assert.equal(await p.locator('#grid .tile').count(),77);
@@ -58,6 +156,8 @@ async function flows({p,click,width}){
   await click('confirm');await wait();
   assert.equal(await filled(),2);
   await click('sp-mode',0);await click('sp-slot',1);await wait();
+  await covered(p,[1]);assert.equal(await filled(),2);
+  await click('sp-slot',1);await wait();
   let read=Object.values((await state()).spreads)[0];
   assert.equal(new Set(read.cards.map(v=>v.card)).size,3);
   assert.equal(read.cards[0].reversed,true);
@@ -103,6 +203,7 @@ async function flows({p,click,width}){
   await click('sp-view');assert.equal(await slots().count(),4);
   await p.fill('#sp-time','2026-12-18T09:52');
   await p.fill('#sp-question','自建测试');await click('sp-slot',1);await wait();
+  await covered(p,[0,1,2,3]);await click('sp-slot',1);await wait();
   await click('sp-new');await click('sp-layout');await click('sp-edit');await click('sp-drop');await click('sp-do-drop');
   await back();await click('sp-history');
   const rows=p.locator('.sp-entry');
@@ -143,6 +244,8 @@ async function flows({p,click,width}){
   await click('confirm');await wait();
   assert.equal(await slots().first().locator('.sp-name').innerText(),'星币骑士 · 逆位');
   await click('sp-mode',0);
+  await click('sp-slot',3);await wait();
+  await covered(p,[1,2,3,4,5,6,7,8,9]);
   for(let j=1;j<10;j++){await click('sp-slot',j);await wait();assert.equal(await filled(),j+1)}
   const latest=Object.values((await state()).spreads).find(v=>v.cards.length===10);
   assert.equal(new Set(latest.cards.map(x=>x.card)).size,10);
@@ -153,6 +256,7 @@ async function flows({p,click,width}){
   assert.deepEqual((await state()).spreads[latest.id],latest);
   await click('sp-slot',0);await click('sp-clear');await click('sp-confirm-clear');await wait();
   assert.deepEqual((await state()).spreads[latest.id].cards,[null,...latest.cards.slice(1)]);
+  await click('sp-slot',0);await wait();await covered(p,[0]);
   await click('sp-slot',0);await wait();assert.equal(await filled(),10);
   const full=(await state()).spreads[latest.id];
   await click('sp-view');assert.equal(await p.locator('.sp-celtic .sp-slot').count(),10);
@@ -211,9 +315,12 @@ async function names({p,click,width}){
   await click('sp-layout');await click('sp-use',1);await wait();
   assert.equal((await records())[0].querent,name);
   await click('sp-next');await wait();
+  const dealt=(await records())[0];
+  assert.equal(dealt.concealed.length,3);
   await click('sp-layout');await click('sp-use',2);await click('sp-switch');await wait();
   assert.equal(await field.inputValue(),name);
   assert.deepEqual((await records()).map(s=>s.querent),[name,name]);
+  assert.deepEqual((await records()).find(s=>s.id===dealt.id),dealt,'switching layouts keeps the untouched deal');
   const long='叶'.repeat(80);
   await field.fill(long);await save();
   await click('sp-history');await p.waitForSelector('#sp-list');
@@ -252,8 +359,11 @@ async function review({p,click,width}){
   await click('confirm');await wait();assert.equal(await filled(),1);
   await click('sp-mode',0);
   await next.evaluate(b=>{b.click();b.click()});
-  await wait();assert.equal(await filled(),2,'rapid taps draw only one card during the flip');
-  await click('sp-next');await wait();assert.equal(await filled(),3);
+  await wait();assert.equal(await filled(),1,'double-tapping deal must not flip a card');
+  await covered(p,[1,2]);
+  await p.locator('.sp-slot.is-down').first().evaluate(b=>{b.click();b.click()});
+  await wait();assert.equal(await filled(),2,'rapid taps reveal only one card during the flip');
+  await click('sp-slot',2);await wait();assert.equal(await filled(),3);
   assert.ok(await next.isHidden());
   assert.ok(await p.locator('.sp-modes').isHidden());
   await click('sp-write');
@@ -312,7 +422,7 @@ async function review({p,click,width}){
     const row=[...document.querySelectorAll('.sp-entry')].find(b=>b.textContent.includes('回顾样本 11'));
     return row&&Math.abs(row.getBoundingClientRect().top-y)<8;
   },y);
-  console.log('Step-by-step draw, notes, save state, combined filters and list position passed');
+  console.log('Mixed physical and dealt cards, notes, save state, combined filters and list position passed');
 }
 async function shortcuts({p,click,width}){
   await width(1260,820);
@@ -349,7 +459,14 @@ async function shortcuts({p,click,width}){
   await p.waitForSelector('#sp-list');
   const data=await p.evaluate(()=>api('state'));
   assert.equal(Object.keys(data.spreads).length,1);
-  assert.equal(Object.values(data.spreads)[0].cards.filter(Boolean).length,1);
+  const [dealt]=Object.values(data.spreads);
+  assert.deepEqual(dealt.cards,[null,null]);
+  assert.deepEqual(dealt.concealed.map(c=>c.slot),[0,1]);
+  await click('sp-open');await covered(p,[0,1]);
+  await click('sp-slot',1);await p.goBack();await p.waitForSelector('#sp-list');
+  const reopened=await p.evaluate(async()=>Object.values((await api('state')).spreads)[0]);
+  assert.deepEqual(reopened.cards,[null,{card:dealt.concealed[1].card,reversed:dealt.concealed[1].reversed}]);
+  assert.deepEqual(reopened.concealed,dealt.concealed.slice(0,1));
   console.log('Quick templates, empty draft safety, long notes and back during draw passed');
 }
 async function migration({p,c,click,width}){
@@ -393,10 +510,15 @@ async function migration({p,c,click,width}){
   const last=p.locator('.sp-positions .sp-position').last();
   assert.equal(await last.textContent(),'15'+label);
   assert.equal(await last.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),true);
-  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await wait();
+  await covered(p,Array.from({length:15},(_,i)=>i));
+  await click('sp-slot',0);await wait();
   await p.reload();await p.locator('.sp-entry').filter({hasText:'十五星'}).click();await p.waitForSelector('.sp-slot.is-up');
+  await covered(p,Array.from({length:14},(_,i)=>i+1));
   await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForSelector('.sp-stock');
-  for(let j=0;j<10;j++){await click('sp-next');await p.waitForFunction(()=>!turning&&!Spreads.pending())}
+  await click('sp-next');await wait();
+  for(let j=0;j<10;j++){await click('sp-slot',j);await wait()}
   await click('settings');await click('light');await click('close');await width(320,710);
   await click('sp-slot',3);await p.waitForSelector('.sp-adjust');
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
@@ -431,9 +553,10 @@ async function choices({p,click,width}){
   await p.fill('#sp-question',question);
   await click('sp-mode',1);await click('sp-next');await p.fill('#findCard','逆位月亮');
   await click('confirm');await wait();await click('sp-mode',0);
+  await click('sp-next');await wait();await covered(p,[1,2,3,4]);
   for(let i=1;i<5;i++){
-    assert.ok((await p.innerText('.sp-next')).includes(labels[i]));
-    await click('sp-next');await wait();
+    assert.ok((await p.locator('.sp-slot .sp-position').nth(i).innerText()).includes(labels[i]));
+    await click('sp-slot',i);await wait();
     assert.equal(await p.locator('.sp-slot.is-up').count(),i+1);
   }
   const read=()=>p.evaluate(async()=>Object.values((await api('state')).spreads)[0]);
@@ -459,6 +582,9 @@ async function clarifiers({p,click,width}){
   await click('sp-shuffle');await click('sp-shuffle');
   assert.deepEqual(await rows(),[]);
   await click('sp-deck');await wait();
+  await covered(p,[0,1,2]);
+  const dealt=await first();
+  await click('sp-slot',0);await wait();
   await click('sp-slot',0);await click('sp-clarify');
   assert.equal(await p.inputValue('#sp-target'),'0');
   assert.equal(await p.locator('#sp-target option').count(),2);
@@ -466,7 +592,9 @@ async function clarifiers({p,click,width}){
   const a=await first();
   assert.equal(a.cards.filter(Boolean).length,1);assert.equal(a.clarifiers[0].slot,0);
   assert.equal(typeof a.clarifiers[0].reversed,'boolean');
-  await click('sp-next');await wait();await click('sp-next');await wait();
+  assert.deepEqual(a.concealed,dealt.concealed.slice(1));
+  assert.ok(!dealt.concealed.some(c=>c.card===a.clarifiers[0].card));
+  await click('sp-slot',2);await wait();await click('sp-slot',1);await wait();
   await click('sp-add');assert.equal(await p.inputValue('#sp-target'),'');
   await click('sp-extra-pick');
   assert.equal(await p.locator('.picker .tile').count(),74);
@@ -513,6 +641,10 @@ async function clarifiers({p,click,width}){
       await click('sp-cell',12);await p.fill('[data-slot="0"]','单张');await click('sp-store');
     }else await p.locator('[data-do="sp-use"][data-id="'+i+'"]').click();
     await p.waitForSelector('.sp-stock');await click('sp-next');await wait();
+    const n=[3,3,3,5,7,10,5,1][i];
+    await covered(p,Array.from({length:n},(_,j)=>j));
+    assert.equal(await p.locator('.sp-slot.is-up,[data-do=sp-add]').count(),0);
+    await click('sp-slot',n-1);await wait();
     await click('sp-add');await click('sp-extra-draw');await wait();
     assert.equal(await extra().count(),1);
     assert.equal(await p.locator('.sp-slot.is-up').count(),1);
@@ -523,4 +655,4 @@ async function clarifiers({p,click,width}){
   assert.equal(await p.locator('.sp-stock').count(),1);
   console.log('All seven presets and custom layout, separate clarifiers, links, exclusions, orientation, reload, replacement and removal passed');
 }
-run(clarifiers).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});
+run(deal).then(()=>run(clarifiers)).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});
