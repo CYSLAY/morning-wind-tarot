@@ -91,11 +91,13 @@ async function deal({p,click,width}){
     const title=await p.innerText('#dialogTitle');
     await p.keyboard.press('ArrowRight');assert.equal(await p.innerText('#dialogTitle'),title);
     await click('close');await p.waitForSelector('.details');await click('close');
-    await click('sp-add');await click('sp-extra-pick');
-    assert.equal(await p.locator('.picker .tile').count(),77,'the picker must not reveal reserved cards by omission');
+    await click('sp-slot',j);
+    assert.equal(await p.locator('[data-do=sp-clarify]').count(),0);
+    await click('sp-replace');
+    assert.equal(await p.locator('.picker .tile').count(),78,'the picker must not reveal reserved cards by omission');
     await p.locator('.picker .tile[data-id="'+pending[0].card+'"]').click();
     await click('confirm');await wait();
-    assert.deepEqual(await first(),saved,'a physical clarifier cannot duplicate an unturned card');
+    assert.deepEqual(await first(),saved,'a replacement cannot duplicate an unturned card');
     await click('close');
     await p.reload();await p.waitForSelector('.sp-entry');
     assert.equal(await entry.locator('img[src*="cards/"]').count(),1);
@@ -575,6 +577,31 @@ async function clarifiers({p,click,width}){
   const rows=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
   const first=async()=>(await rows())[0];
   const extra=()=>p.locator('.sp-extra');
+  async function add(){
+    const count=await extra().count();
+    assert.equal(await p.locator('[data-do=sp-add]').count(),1);
+    await click('sp-add');await wait();
+    assert.equal(await p.locator('dialog[open],#sp-target,.sp-extras').count(),0,'no target prompt or detached list');
+    assert.equal(await extra().count(),count+1,'one click draws one card');
+    const inGrid=p.locator('.sp-field .sp-board .sp-extra .sp-card img.art');
+    assert.equal(await inGrid.count(),count+1);
+    assert.ok(await inGrid.last().isVisible());
+    const viewport=p.viewportSize();
+    for(const w of [320,390,1280]){
+      await width(w,w>760?860:659);
+      const clear=await p.locator('.sp-board').evaluate(board=>{
+        const art=[...board.querySelectorAll('.sp-card')].map(el=>el.getBoundingClientRect());
+        const apart=art.every((a,i)=>art.slice(i+1).every(b=>
+          Math.min(a.right,b.right)<=Math.max(a.left,b.left)+1||
+          Math.min(a.bottom,b.bottom)<=Math.max(a.top,b.top)+1));
+        const labels=[...board.querySelectorAll('.sp-position')];
+        return apart&&document.documentElement.scrollWidth<=innerWidth+1&&
+          labels.every(el=>el.scrollWidth<=el.clientWidth+1);
+      });
+      assert.ok(clear,'no overlap or clipping at '+w+'px');
+    }
+    await p.setViewportSize(viewport);
+  }
   await p.emulateMedia({reducedMotion:'reduce'});
   await width(390,844);await p.goto(base+'#spreads');await click('sp-new');
   assert.equal(await p.locator('.sp-stock .mw-pack').count(),1);
@@ -585,23 +612,32 @@ async function clarifiers({p,click,width}){
   await covered(p,[0,1,2]);
   const dealt=await first();
   await click('sp-slot',0);await wait();
-  await click('sp-slot',0);await click('sp-clarify');
-  assert.equal(await p.inputValue('#sp-target'),'0');
-  assert.equal(await p.locator('#sp-target option').count(),2);
-  await click('sp-extra-draw');await wait();
+  await add();
   const a=await first();
-  assert.equal(a.cards.filter(Boolean).length,1);assert.equal(a.clarifiers[0].slot,0);
+  assert.equal(a.cards.filter(Boolean).length,1);assert.equal(a.clarifiers[0].slot,null);
   assert.equal(typeof a.clarifiers[0].reversed,'boolean');
   assert.deepEqual(a.concealed,dealt.concealed.slice(1));
   assert.ok(!dealt.concealed.some(c=>c.card===a.clarifiers[0].card));
+  await click('sp-extra');await click('sp-replace');
+  assert.equal(await p.locator('.picker .tile').count(),77);
+  await p.locator('.picker .tile[data-id="'+a.concealed[0].card+'"]').click();
+  await click('confirm');await wait();
+  assert.deepEqual(await first(),a,'a physical clarifier cannot duplicate an unturned card');
+  await click('close');
   await click('sp-slot',2);await wait();await click('sp-slot',1);await wait();
-  await click('sp-add');assert.equal(await p.inputValue('#sp-target'),'');
-  await click('sp-extra-pick');
+  await add();
+  const second=await first();
+  assert.deepEqual(second.clarifiers.map(c=>c.slot),[null,null]);
+  assert.deepEqual(second.clarifiers[0],a.clarifiers[0]);
+  assert.equal(new Set(second.cards.concat(second.clarifiers).map(x=>x.card)).size,5);
+  await click('sp-view');
+  assert.equal(await p.locator('.sp-field .sp-positions .sp-extra').count(),2);
+  await click('sp-extra',1);await click('sp-replace');
   assert.equal(await p.locator('.picker .tile').count(),74);
   const choose=async()=>{
-    const tile=p.locator('.picker .tile').first();
+    const tile=p.locator('.picker .tile[aria-pressed="false"]').first();
     const name=await tile.innerText(),id=await tile.getAttribute('data-id');
-    await p.fill('#findCard','逆位'+name);await click('confirm');await wait();
+    await tile.click();await click('orient',1);await click('confirm');await wait();
     return {name,id};
   };
   const manual=await choose();
@@ -611,9 +647,22 @@ async function clarifiers({p,click,width}){
   await p.reload();await p.fill('#sp-search',manual.name);await click('sp-open');
   await p.waitForSelector('.sp-extra');assert.equal(await extra().count(),2);
   assert.deepEqual(await first(),saved);
-  await click('sp-extra',1);await click('sp-orient');await wait();await click('sp-target-edit');
-  await p.selectOption('#sp-target','1');await click('sp-relink');await wait();
-  assert.deepEqual((await first()).clarifiers[1],{slot:1,card:manual.id,reversed:false});
+  await click('sp-extra',1);
+  assert.equal(await p.locator('[data-do=sp-target-edit],#sp-target').count(),0);
+  await click('sp-orient');await wait();await click('close');
+  assert.deepEqual((await first()).clarifiers[1],{slot:null,card:manual.id,reversed:false});
+
+  // Reopen a pre-change reading whose two clarifiers targeted specific slots.
+  // Simply displaying or inspecting either card must preserve both links.
+  const legacy=await p.evaluate(async()=>{
+    const [reading]=Object.values((await api('state')).spreads);
+    return api('spreads/'+reading.id,'PUT',{...reading,
+      clarifiers:reading.clarifiers.map((item,slot)=>({...item,slot}))});
+  });
+  await p.reload();await click('sp-open');await p.waitForSelector('.sp-board .sp-extra');
+  assert.equal(await extra().count(),2);
+  await click('sp-extra');await click('close');
+  assert.deepEqual(await first(),legacy);
   await click('sp-extra');await click('sp-replace');
   const newExtra=await p.locator('.picker .tile[aria-pressed="false"]').first().getAttribute('data-id');
   await p.locator('.picker .tile[data-id="'+newExtra+'"]').click();await click('confirm');await wait();
@@ -645,7 +694,7 @@ async function clarifiers({p,click,width}){
     await covered(p,Array.from({length:n},(_,j)=>j));
     assert.equal(await p.locator('.sp-slot.is-up,[data-do=sp-add]').count(),0);
     await click('sp-slot',n-1);await wait();
-    await click('sp-add');await click('sp-extra-draw');await wait();
+    await add();
     assert.equal(await extra().count(),1);
     assert.equal(await p.locator('.sp-slot.is-up').count(),1);
   }
@@ -653,6 +702,9 @@ async function clarifiers({p,click,width}){
   await click('sp-slot');await click('sp-clear');await click('sp-confirm-clear');await wait();
   assert.equal(await extra().count(),0);
   assert.equal(await p.locator('.sp-stock').count(),1);
-  console.log('All seven presets and custom layout, separate clarifiers, links, exclusions, orientation, reload, replacement and removal passed');
+  await click('sp-mode',1);await click('sp-next');await choose();
+  await add();
+  assert.equal((await rows()).find(row=>row.layout.name==='自建补牌').clarifiers[0].slot,null);
+  console.log('All seven presets and custom layout, one-click in-grid clarifiers, legacy links, exclusions, orientation, reload, replacement and removal passed');
 }
 run(deal).then(()=>run(clarifiers)).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});

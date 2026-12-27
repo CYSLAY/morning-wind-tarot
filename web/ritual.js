@@ -59,7 +59,11 @@ const Ritual=(()=>{
   }
   function anchor(flight,card){
     const a=flight.getBoundingClientRect(),b=card.getBoundingClientRect();
-    return `translate(${b.left+b.width/2-a.left-a.width/2}px,${b.top+b.height/2-a.top-a.height/2}px) scale(${b.width/a.width})`;
+    // Rotated supplements have a wider bounding box than their artwork.
+    const lean=card.style.getPropertyValue('--lean');
+    const width=lean?card.offsetWidth:b.width;
+    return `translate(${b.left+b.width/2-a.left-a.width/2}px,${b.top+b.height/2-a.top-a.height/2}px) scale(${width/a.width})`+
+      (lean?' rotate('+lean+')':'');
   }
   // Decode during the lift. Only the daily view needs full-size artwork.
   // Keep the thumbnail if the large image is slow or unavailable.

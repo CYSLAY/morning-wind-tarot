@@ -109,8 +109,9 @@ async function check(browser,mobile){
       assert.equal(await p.locator('.sp-slot.is-down').count(),2-n);
     }
     assert.ok(await p.locator(next).isHidden());
-    await click('sp-add');await p.selectOption('#sp-target','1');
-    await draw('[data-do="sp-extra-draw"]','.sp-extra');
+    await draw('[data-do="sp-add"]','.sp-board .sp-extra');
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    assert.ok(await p.locator('.sp-extra .sp-card').evaluate(el=>Math.abs(new DOMMatrix(getComputedStyle(el).transform).b)>.05));
     assert.equal(await p.locator('.sp-extra').count(),1);
     assert.deepEqual(await progress(3),saved);
     await click('sp-history');await click('sp-open');

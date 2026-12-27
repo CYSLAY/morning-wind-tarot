@@ -173,7 +173,7 @@ const Spreads = (() => {
       ${place}>
       <span class="sp-card" style="${Sky.color(item?.card)}">${item?art(item.card,item.reversed,false,true):covered?Pack.back():icon(manual?'Plus':'StarFour',18)}</span>
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
-      ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
+      ${item?`<span class="sp-name">${face.title}<span> · ${pos(item.reversed)}</span></span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
         listView?`<span class="sp-name">${action}</span>`:''}
       ${tags?.length?`<span class="sp-tags">${esc(tags.join(' · '))}</span>`:''}
       ${listView?icon('CaretRight',18):''}</button>`;
@@ -219,10 +219,14 @@ const Spreads = (() => {
     const compact=dim.w>=4||dim.h>2;
     dim.celtic=sameLayout(layout,presets[5]);
     const compare=sameLayout(layout,choice);
+    const cells=extraCells(layout,dim,compare);
+    const columns=Math.max(dim.w,...cells.map(([x])=>dim.celtic?x-1:x));
+    const wide=columns>dim.w&&columns>4;
+    const start=$('#sp-table .sp-field')?.scrollLeft||0;
     $('#sp-question').placeholder=compare?'例如：A 留任，B 转岗，怎么选？':'这次想问什么？';
     $('#sp-notes').placeholder=compare?'对照 A 和 B 的优劣，结合中间那张牌，写下你最看重的因素。':'写下牌与问题的联系，或此刻的感受…';
     const limit=compare?96:[0,174,116,81,64,56,51,46][dim.h];
-    const gap=dim.w>4?6:dim.w===4?12:20;
+    const gap=columns>4?6:columns===4?12:20;
     const choices=btn('sp-mode','Sparkle','随机抽牌','','',`data-kind="draw" aria-pressed="${!manual}"`)+
       btn('sp-mode','Cards','记录实体牌','','',`data-kind="pick" aria-pressed="${manual}"`);
     const board=listView?'sp-positions':`sp-board${compact?' compact':''}${dim.celtic?' sp-celtic':''}`;
@@ -232,16 +236,18 @@ const Spreads = (() => {
         ${btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view')}
       </div>
       ${next===undefined?(waiting?`<p class="sp-uncover">${icon('Sparkle',16)}点任意牌背，逐张翻开</p>`:''):`<div class="sp-modes" role="group" aria-label="录牌方式">${choices}</div>`}
-      ${stacked?stock():`<div class="sp-field"><div class="${board}${compare?' sp-choice':''}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
+      ${stacked?stock():`<div class="sp-field${wide?' sp-wide':''}"><div class="${board}${compare?' sp-choice':''}" style="--columns:${columns};--limit:${limit}px;--g:${gap}px">
         ${layout.positions.map((p,j)=>slot(p,j,dim)).join('')}
+        ${extras(work).map((item,i)=>extraCard(item,i,cells[i])).join('')}
       </div></div>`}
       <div class="sp-below${stacked?' sp-prelude':next!==undefined&&(compact||listView||dim.h>1)?' sp-pin':''}">
         ${stacked?'':next===undefined?`<span class="sp-hint">${waiting?'还有 '+waiting+' 张待翻开':'点牌面查看牌意或调整正逆位'}</span>`:
           manual?btn('sp-next','Cards',`<span>选第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next'):
           btn('sp-next','',miniPack()+'发出'+(n||waiting?'剩余':'')+' '+empty.length+' 张牌','sp-next')}
+        ${canAdd()?btn('sp-add','',miniPack()+'补牌'+icon('Plus',15),'sp-add','补牌'):''}
         ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
-      </div>
-      ${n?clarifierPanel():''}`;
+      </div>`;
+    if(wide&&start)$('#sp-table .sp-field').scrollLeft=start;
     statusLine();
   }
   // Show the full question and reading without nested scrolling.
@@ -303,39 +309,50 @@ const Spreads = (() => {
     table();resizeFields();
   }
   const miniPack=()=>`<span class="mw-pack sp-mini" aria-hidden="true">${Pack.skin()}</span>`;
-  // Main positions retain their layout indices. The preview extends that sequence
-  // with the separate clarification cards, never inserting them into the layout.
+  // Old readings can still describe a link to a main position. A new extra
+  // belongs to the spread, independently of the grid cell used to draw it.
   const isExtra=j=>j>=work.cards.length;
-  const targetName=slot=>slot===null?'整个牌阵':
-    (slot+1)+' · '+work.layout.positions[slot].label+' · '+card[work.cards[slot].card].title;
-  const positionName=j=>isExtra(j)?'补牌 '+(j-work.cards.length+1)+' · 澄清'+targetName(allCards(work)[j].slot):work.layout.positions[j].label;
-  function clarifierPanel(){
-    const list=extras(work);
-    const rows=list.map((item,i)=>{
-      const face=card[item.card],j=work.cards.length+i;
-      return `<button type="button" class="sp-extra" data-do="sp-extra" data-index="${j}">
-        <span class="sp-card" style="${Sky.color(item.card)}">${art(item.card,item.reversed)}</span>
-        <span class="sp-extra-text"><small>${icon('StarFour',13)} 补牌 ${i+1}</small>
-          <strong>${face.title} <em class="${item.reversed?'down':''}">${pos(item.reversed)}</em></strong>
-          <span>澄清 · ${esc(targetName(item.slot))}</span></span>${icon('CaretRight',16)}</button>`;
-    });
-    return `<section class="sp-extras" aria-label="补牌">
-      <div class="sp-extra-head">
-        <span>${list.length?'补牌 · '+list.length+' 张':'为整阵或单张牌补充解读'}</span>
-        ${canAdd()?btn('sp-add','',miniPack()+'补牌'+icon('Plus',16),'sp-add','添加补牌'):''}
-      </div>
-      ${rows.length?'<div class="sp-extra-list">'+rows.join('')+'</div>':''}
-    </section>`;
+  function positionName(j){
+    if(!isExtra(j))return work.layout.positions[j].label;
+    const i=j-work.cards.length,slot=extras(work)[i].slot;
+    const link=slot===null?'':' · '+work.layout.positions[slot].label+' · '+card[work.cards[slot].card].title;
+    return '补牌 '+(i+1)+link;
   }
-  function clarify(slot=null,edit=false){
-    const options=work.cards.flatMap((item,i)=>item?[i]:[]);
-    pop(edit?'更改澄清对象':'补牌',`<label for="sp-target">澄清对象</label>
-      <select id="sp-target">${[null,...options].map(i=>`<option value="${i??''}"${slot===i?' selected':''}>${esc(targetName(i))}</option>`).join('')}</select>
-      <p class="muted">补牌单独展示，不占用主牌的牌位。</p>
-      <div class="actions">${edit?btn('sp-relink','Check','确认','primary'):
-        btn('sp-extra-pick','Cards','记录实体牌','secondary')+btn('sp-extra-draw','Sparkle','随机补牌','primary')}</div>`,'sp-clarify');
+
+  // Prefer open corners of the existing spread. The choice layout has a
+  // zero-height middle row and the Celtic cross uses half-cell offsets.
+  function extraCells(layout,dim,compare){
+    const count=extras(work).length,cells=[];
+    if(!count||listView)return cells;
+    const rows=[...new Set(layout.positions.map(p=>p.y-dim.top+1))].sort((a,b)=>b-a);
+    if(dim.celtic)cells.push([4,4],[4,1],[1,4],[1,1]);
+    else if(!compare){
+      for(const y of rows){
+        for(let x=dim.w;x>=1;x--){
+          if(!layout.positions.some(p=>p.x-dim.left+1===x&&p.y-dim.top+1===y))cells.push([x,y]);
+        }
+      }
+    }
+    // If the layout is full, extend it to the right without moving any
+    // primary card to another row. The fifth Celtic track is a spacer.
+    for(let x=dim.celtic?7:dim.w+1;cells.length<count;x++){
+      for(const y of rows)if(!compare||y!==2)cells.push([x,y]);
+    }
+    return cells.slice(0,count);
   }
-  const chosenTarget=()=>$('#sp-target').value===''?null:Number($('#sp-target').value);
+  function extraCard(item,i,cell){
+    const j=work.cards.length+i,title=card[item.card].title;
+    const label='补牌'+(extras(work).length>1?' '+(i+1):'');
+    const place=cell?`grid-column:${cell[0]};grid-row:${cell[1]};`:'';
+    const angle=cell&&cell[0]===1?-6:6;
+    return `<button type="button" class="sp-extra" data-do="sp-extra" data-index="${j}"
+        aria-label="${esc(label+'，'+title+'，'+pos(item.reversed))}" style="${place}">
+      <span class="sp-card" style="${Sky.color(item.card)};--lean:${angle}deg">${art(item.card,item.reversed,false,true)}</span>
+      <span class="sp-position">${label}</span>
+      <span class="sp-name">${title}<span> · ${pos(item.reversed)}</span></span>
+      <span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>
+      ${listView?icon('CaretRight',18):''}</button>`;
+  }
   const exclusions=j=>new Set(allCards(work).filter((item,k)=>item&&k!==j).map(item=>item.card));
   function putCard(j,item,slot){
     if(!isExtra(j))work.cards[j]=item;
@@ -354,12 +371,12 @@ const Spreads = (() => {
   }
   function pick(j,slot=allCards(work)[j]?.slot){
     const old=allCards(work)[j];
-    const label=isExtra(j)?'补牌 · '+targetName(slot):positionName(j);
+    const label=positionName(j);
     choose(old?.card,old?.reversed||false,{label,excluded:exclusions(j),
       async place(item){
         if(exclusions(j).has(item.card)||hidden(work).some(x=>x.card===item.card))return memo('这张牌已在阵中');
         if(!isExtra(j)&&old&&old.card!==item.card&&extras(work).some(x=>x.slot===j)){
-          return pop('更换这张主牌？',`<p>「${card[old.card].title}」将换成「${card[item.card].title} · ${pos(item.reversed)}」。原来的补牌会保留，改为澄清整个牌阵。</p>
+          return pop('更换这张主牌？',`<p>「${card[old.card].title}」将换成「${card[item.card].title} · ${pos(item.reversed)}」。原来的补牌会保留，并解除与这张牌的关联。</p>
             <div class="actions">${btn('close','','取消','secondary')}${btn('sp-confirm-replace','','确认更换','primary','','data-id="'+item.card+'" data-rev="'+Number(item.reversed)+'"')}</div>`);
         }
         close();putCard(j,item,slot);placeCard(j);await flush();
@@ -398,7 +415,7 @@ const Spreads = (() => {
       if(location.hash!==hash||(wasEditor&&!history.state?.spreadEditor))go(...route());
     }
   }
-  async function flip(j,instant,slot){
+  async function flip(j,instant){
     const extra=isExtra(j),dealt=down(j);
     if(!extra&&!dealt)return;
     const chosen=extra?draw(reserved()):{card:dealt.card,reversed:dealt.reversed};
@@ -406,7 +423,7 @@ const Spreads = (() => {
     const source=extra?$('.sp-add .mw-pack'):destination(j);
     turning=true;
     if(!extra)work.concealed=hidden(work).filter(x=>x.slot!==j);
-    putCard(j,chosen,slot);
+    putCard(j,chosen,null);
     const controller=new AbortController();
     const saved=flush().then(ok=>{if(!ok)controller.abort();return ok});
     let target,revealed;
@@ -422,7 +439,7 @@ const Spreads = (() => {
       if(!target)place();
       if(location.hash!==hash||(wasEditor&&!history.state?.spreadEditor))go(...route());
       else if(!modal.open&&!controller.signal.aborted){
-        target.closest('button').focus({preventScroll:true});
+        if(!extra||instant)target.closest('button').focus({preventScroll:true});
         if(revealed)Ritual.glow(target);
       }
     }
@@ -433,7 +450,6 @@ const Spreads = (() => {
     return `<div class="sp-adjust">
       <span role="status">牌阵中为${pos(reversed)} · ${detail}</span>
       ${btn('sp-orient','','改为'+pos(!reversed),'secondary','','data-rev="'+Number(!reversed)+'"')}
-      ${isExtra(selected)?btn('sp-target-edit','Tag','更改澄清对象','secondary'):canAdd()?btn('sp-clarify','Plus','为这张牌补牌','secondary'):''}
       ${btn('sp-replace','Cards','更换牌面','secondary')}${btn('sp-clear','X','移除','danger')}</div>`;
   }
   function fan(cards){
@@ -639,23 +655,8 @@ const Spreads = (() => {
         else await deal(instant);
         break;
       }
-      case 'sp-add':if(canAdd())clarify();break;
+      case 'sp-add':if(canAdd())await flip(allCards(work).length,instant);break;
       case 'sp-extra':inspectSlot(j);break;
-      case 'sp-clarify':if(canAdd())clarify(selected);break;
-      case 'sp-target-edit':clarify(allCards(work)[selected].slot,true);break;
-      case 'sp-relink':{
-        const item=allCards(work)[selected],slot=chosenTarget();
-        close();
-        if(slot!==item.slot){item.slot=slot;mark(false);placeCard(selected);await flush()}
-        break;
-      }
-      case 'sp-extra-pick':case 'sp-extra-draw':{
-        if(!canAdd())return;
-        const slot=chosenTarget(),index=allCards(work).length;
-        if(action==='sp-extra-pick')pick(index,slot);
-        else{close();await flip(index,instant,slot)}
-        break;
-      }
       case 'sp-view':listView=!listView;table();$('.sp-view').focus({preventScroll:true});break;
       case 'sp-slot':{
         if(work.cards[j])inspectSlot(j);
@@ -675,7 +676,7 @@ const Spreads = (() => {
         const item=allCards(work)[selected];
         const more=extras(work);
         const warning=isExtra(selected)||!more.length?'':filled(work)===1?'这是最后一张主牌，所有补牌也会一并移除。':
-          more.some(x=>x.slot===selected)?'这张牌的补牌将改为澄清整个牌阵。':'';
+          more.some(x=>x.slot===selected)?'补牌会保留，并解除与这张牌的关联。':'';
         pop(isExtra(selected)?'移除这张补牌？':'移除这张牌？',`<p>将移除「${positionTitle()}」的${card[item.card].title} · ${pos(item.reversed)}。${warning}问题和解读会保留。</p>
           <div class="actions">${btn('sp-cancel-clear','','取消','secondary')}${btn('sp-confirm-clear','','确认移除','danger')}</div>`);
         break;
