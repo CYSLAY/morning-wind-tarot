@@ -16,7 +16,7 @@ const weekFormat=new Intl.DateTimeFormat('zh-CN',{weekday:'long'});
 const format = s=>dayFormat.format(dateOf(s));
 const weekname = s=>weekFormat.format(dateOf(s));
 const pos = rev=>rev?'逆位':'正位';
-const cardVersions = {M14:'3.5.1',W10:'3.5.2',C03:'3.5.3'};
+const cardVersions = {M14:'3.5.7',W10:'3.5.2',C03:'3.5.3'};
 for(const id of ['C08','C14','S02','S04','S07','S11','S12','W05'])cardVersions[id]='3.5.4';
 for(const id of ['W10','M16','W05','C03','C11','S01'])cardVersions[id]='3.5.5';
 cardVersions.M10='3.5.6';

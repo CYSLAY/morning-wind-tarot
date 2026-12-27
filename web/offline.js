@@ -2,7 +2,7 @@
 // third-party URLs, callback parameters, or the user's journal in Cache Storage.
 'use strict';
 const base=self.registration.scope;
-const name='morning-wind:'+base+':public-v69';
+const name='morning-wind:'+base+':public-v70';
 const href=file=>new URL(file,base).href;
 const core=['','nebula.webp','twin-orbit-stars.webp','paper.svg','moon.svg','sunrise.svg','orbit.svg',
   'mw-auth.js?v=2.121.0'];
@@ -13,6 +13,7 @@ for(const id of ['C08','C14','S02','S04','S07','S11','S12','W05'])cardVersions[i
 const previousVersions={...cardVersions};
 for(const id of ['W10','M16','W05','C03','C11','S01'])cardVersions[id]='3.5.5';
 cardVersions.M10='3.5.6';
+cardVersions.M14='3.5.7';
 const cardUrl=(id,full=false)=>`cards/${full?'':'thumb/'}${id}.webp?v=${cardVersions[id]||'3.5'}`;
 async function install(){
   const cache=await caches.open(name);

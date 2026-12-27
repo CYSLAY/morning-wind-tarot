@@ -40,6 +40,8 @@ const server=http.createServer((req,res)=>{
     const updated={W10:'3.5.2',M16:'3.5',W05:'3.5.4',C03:'3.5.3',C11:'3.5',S01:'3.5'};
     for(const id of Object.keys(updated))revised[id]='3.5.5';
     revised.M10='3.5.6';
+    updated.M14=revised.M14;
+    revised.M14='3.5.7';
     // Simulate a previous app shell and older thumbnails.
     await p.goto(url+'moon.svg');
     await p.evaluate(async ([prefix,versions])=>{
@@ -47,12 +49,13 @@ const server=http.createServer((req,res)=>{
       for(const [id,v] of Object.entries(versions))await cache.put('/cards/thumb/'+id+'.webp?v='+v,new Response('obsolete'));
       const previous=await caches.open(prefix+'44');
       await previous.put('/cards/thumb/M10.webp?v=3.5',new Response('obsolete'));
-      const priorShell=await caches.open(prefix+'68');
+      const priorShell=await caches.open(prefix+'69');
+      await priorShell.put('/cards/thumb/M14.webp?v=3.5.1',new Response('obsolete'));
       await priorShell.put('/',new Response('obsolete'));
     },[cachePrefix,updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'69']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'70']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -85,7 +88,7 @@ const server=http.createServer((req,res)=>{
     assert.deepEqual(await served(),online);
     // Other cards' revisions, future versions and extra query fields must bypass the worker.
     for(const path of ['cards/W10.webp?v=3.5.3','cards/thumb/M16.webp?v=3.5.6','cards/M16.webp?v=3.5.6',
-      'cards/M10.webp?v=3.5.7','cards/W05.webp?v=3.5.4&extra=1']){
+      'cards/M10.webp?v=3.5.7','cards/M14.webp?v=3.5.6','cards/thumb/M14.webp?v=3.5.8','cards/W05.webp?v=3.5.4&extra=1']){
       const response=p.waitForResponse(url+path);
       await p.evaluate(path=>fetch(path,{cache:'no-store'}).then(r=>r.ok),path);
       assert.equal((await response).fromServiceWorker(),false,path);
@@ -133,6 +136,6 @@ const server=http.createServer((req,res)=>{
     await p.getByRole('link',{name:'重新打开'}).click();
     await openDetail();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v69 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily cover, draw, note, partial spread and cache eviction passed');
+    console.log('v70 cache upgrade, M14 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily cover, draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
