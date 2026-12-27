@@ -30,7 +30,8 @@ const Spreads = (() => {
   const vacancies=()=>work.cards.flatMap((item,j)=>!item&&!down(j)?[j]:[]);
   const extras=e=>e.clarifiers||[];
   const allCards=e=>e.cards.concat(extras(e));
-  const canAdd=()=>filled(work)>0&&extras(work).length<deck.length-work.cards.length;
+  // Limit new draws only. Older readings may already have multiple clarifiers.
+  const canAdd=()=>filled(work)>0&&extras(work).length===0&&work.cards.length<deck.length;
   let shuffled=[],mixing;
   const pending=()=>!!(changed||writing);
   const count=()=>Object.keys(records).length;

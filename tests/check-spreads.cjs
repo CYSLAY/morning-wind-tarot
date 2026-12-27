@@ -577,14 +577,16 @@ async function clarifiers({p,click,width}){
   const rows=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
   const first=async()=>(await rows())[0];
   const extra=()=>p.locator('.sp-extra');
+  const addButton=p.locator('[data-do=sp-add]');
   async function add(){
-    const count=await extra().count();
-    assert.equal(await p.locator('[data-do=sp-add]').count(),1);
+    assert.equal(await extra().count(),0);
+    assert.equal(await addButton.count(),1);
     await click('sp-add');await wait();
     assert.equal(await p.locator('dialog[open],#sp-target,.sp-extras').count(),0,'no target prompt or detached list');
-    assert.equal(await extra().count(),count+1,'one click draws one card');
+    assert.equal(await extra().count(),1,'one click draws one card');
+    assert.equal(await addButton.count(),0,'no second clarifier in this spread');
     const inGrid=p.locator('.sp-field .sp-board .sp-extra .sp-card img.art');
-    assert.equal(await inGrid.count(),count+1);
+    assert.equal(await inGrid.count(),1);
     assert.ok(await inGrid.last().isVisible());
     const viewport=p.viewportSize();
     for(const w of [320,390,1280]){
@@ -603,7 +605,7 @@ async function clarifiers({p,click,width}){
       if(await hint.count()){
         const row=await p.locator('.sp-below > *').evaluateAll(items=>items.map(el=>el.getBoundingClientRect()));
         assert.ok(Math.max(...row.map(r=>r.top))<Math.min(...row.map(r=>r.bottom)),
-          'progress, clarifier and reading stay visible on the same row at '+w+'px');
+          'progress and reading stay visible on the same row at '+w+'px');
       }
     }
     await p.setViewportSize(viewport);
@@ -624,6 +626,8 @@ async function clarifiers({p,click,width}){
   assert.equal(typeof a.clarifiers[0].reversed,'boolean');
   assert.deepEqual(a.concealed,dealt.concealed.slice(1));
   assert.ok(!dealt.concealed.some(c=>c.card===a.clarifiers[0].card));
+  await p.evaluate(()=>Spreads.act({dataset:{do:'sp-add'}},true));
+  assert.deepEqual(await first(),a,'a stale second click cannot draw another clarifier');
   await click('sp-extra');await click('sp-replace');
   assert.equal(await p.locator('.picker .tile').count(),77);
   await p.locator('.picker .tile[data-id="'+a.concealed[0].card+'"]').click();
@@ -631,15 +635,13 @@ async function clarifiers({p,click,width}){
   assert.deepEqual(await first(),a,'a physical clarifier cannot duplicate an unturned card');
   await click('close');
   await click('sp-slot',2);await wait();await click('sp-slot',1);await wait();
-  await add();
-  const second=await first();
-  assert.deepEqual(second.clarifiers.map(c=>c.slot),[null,null]);
-  assert.deepEqual(second.clarifiers[0],a.clarifiers[0]);
-  assert.equal(new Set(second.cards.concat(second.clarifiers).map(x=>x.card)).size,5);
+  assert.equal(await addButton.count(),0,'revealing the remaining cards does not reset the limit');
+  assert.deepEqual((await first()).clarifiers,a.clarifiers);
   await click('sp-view');
-  assert.equal(await p.locator('.sp-field .sp-positions .sp-extra').count(),2);
-  await click('sp-extra',1);await click('sp-replace');
-  assert.equal(await p.locator('.picker .tile').count(),74);
+  assert.equal(await addButton.count(),0);
+  assert.equal(await p.locator('.sp-field .sp-positions .sp-extra').count(),1);
+  await click('sp-extra');await click('sp-replace');
+  assert.equal(await p.locator('.picker .tile').count(),75);
   const choose=async()=>{
     const tile=p.locator('.picker .tile[aria-pressed="false"]').first();
     const name=await tile.innerText(),id=await tile.getAttribute('data-id');
@@ -648,25 +650,27 @@ async function clarifiers({p,click,width}){
   };
   const manual=await choose();
   const saved=await first();
-  assert.deepEqual(saved.clarifiers,[a.clarifiers[0],{slot:null,card:manual.id,reversed:true}]);
-  assert.equal(new Set(saved.cards.concat(saved.clarifiers).map(x=>x.card)).size,5);
+  assert.deepEqual(saved.clarifiers,[{slot:null,card:manual.id,reversed:true}]);
+  assert.equal(new Set(saved.cards.concat(saved.clarifiers).map(x=>x.card)).size,4);
   await p.reload();await p.fill('#sp-search',manual.name);await click('sp-open');
-  await p.waitForSelector('.sp-extra');assert.equal(await extra().count(),2);
+  await p.waitForSelector('.sp-extra');assert.equal(await extra().count(),1);
+  assert.equal(await addButton.count(),0);
   assert.deepEqual(await first(),saved);
-  await click('sp-extra',1);
+  await click('sp-extra');
   assert.equal(await p.locator('[data-do=sp-target-edit],#sp-target').count(),0);
   await click('sp-orient');await wait();await click('close');
-  assert.deepEqual((await first()).clarifiers[1],{slot:null,card:manual.id,reversed:false});
+  assert.deepEqual((await first()).clarifiers[0],{slot:null,card:manual.id,reversed:false});
 
   // Reopen a pre-change reading whose two clarifiers targeted specific slots.
   // Simply displaying or inspecting either card must preserve both links.
-  const legacy=await p.evaluate(async()=>{
+  const legacy=await p.evaluate(async original=>{
     const [reading]=Object.values((await api('state')).spreads);
     return api('spreads/'+reading.id,'PUT',{...reading,
-      clarifiers:reading.clarifiers.map((item,slot)=>({...item,slot}))});
-  });
+      clarifiers:[{...original,slot:0},{...reading.clarifiers[0],slot:1}]});
+  },a.clarifiers[0]);
   await p.reload();await click('sp-open');await p.waitForSelector('.sp-board .sp-extra');
   assert.equal(await extra().count(),2);
+  assert.equal(await addButton.count(),0);
   await click('sp-extra');await click('close');
   assert.deepEqual(await first(),legacy);
   await click('sp-extra');await click('sp-replace');
@@ -685,9 +689,11 @@ async function clarifiers({p,click,width}){
   await click('sp-slot',1);await click('sp-clear');await click('sp-confirm-clear');await wait();
   assert.deepEqual((await first()).clarifiers.map(x=>x.slot),[null,null]);
   for(let i=0;i<2;i++){
+    assert.equal(await addButton.count(),0,'older readings must have no clarifiers left before drawing again');
     await click('sp-extra');await click('sp-clear');await click('sp-confirm-clear');await wait();
   }
   assert.equal(await extra().count(),0);assert.ok(!(await first()).clarifiers);
+  assert.equal(await addButton.count(),1);
   await width(1280);
   for(let i=0;i<8;i++){
     await click('sp-new');await click('sp-layout');
