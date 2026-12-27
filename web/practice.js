@@ -10,7 +10,7 @@ const Practice=(()=>{
       <section class="practice-panel">
         <div class="practice-intro">
           <h3>看牌面，记象征</h3>
-          <p>每轮 ${deck.length} 张，随机翻开，不重复。可以切换正逆位练习，不会写入日记。</p>
+          <p>每轮 ${deck.length} 张不重复，正逆位随机。可手动切换方向，练习不会写入日记。</p>
         </div>
         <div class="practice-reading" hidden>
           <div class="practice-card">
@@ -32,7 +32,7 @@ const Practice=(()=>{
     </div>`,'practice');
     $('#dialogTitle').insertAdjacentHTML('afterend','<span class="practice-count" role="status"></span>');
     const root=$('.practice-body',modal);
-    rounds.set(root,{remaining:[],reversed:false,recall:false});
+    rounds.set(root,{remaining:[],recall:false});
   }
   function symbol(root,s){
     const text=$('.practice-symbols p',root);
@@ -46,7 +46,9 @@ const Practice=(()=>{
   }
   function show(root,s){
     const pool=s.id&&s.remaining.length===deck.length?s.remaining.filter(c=>c.id!==s.id):s.remaining;
-    s.id=drawFromDeck(pool).card;
+    const draw=drawFromDeck(pool);
+    s.id=draw.card;
+    s.reversed=draw.reversed;
     s.remaining=s.remaining.filter(c=>c.id!==s.id);
     s.revealed=false;
     const stage=$('.practice-stage',root);

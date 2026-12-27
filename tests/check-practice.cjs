@@ -34,6 +34,13 @@ async function check(browser,mobile){
     await tap('practice');
     await p.waitForTimeout(700);
     assert.equal(await p.locator('.practice-face').count(),0,'closing cancels the previous reveal');
+    // Keep the random card order, but deal known directions to catch a sticky
+    // manual switch, a forced upright first draw, or a forced alternation.
+    await p.evaluate(()=>{
+      const draw=drawFromDeck;
+      let index=0;
+      drawFromDeck=pool=>({...draw(pool),reversed:index++%3===0});
+    });
     await tap('practice-shuffle');
     await p.waitForSelector('.practice-face img');
     await p.waitForFunction(()=>document.querySelector('.practice-face img').naturalWidth>256);
@@ -48,6 +55,11 @@ async function check(browser,mobile){
         const id=image.src.match(/([MCWSP]\d\d)\.webp/)[1];
         seen.push(id);
         if(get('.practice-card h3').textContent!==card[id].title)throw Error(id);
+        const rev=i%3===0;
+        if(image.classList.contains('reverse')!==rev||
+          get('[data-do=practice-side][aria-pressed=true]').dataset.rev!==String(+rev)||
+          get('.practice-symbols p').textContent!==MEANINGS[id][+rev].symbol)
+          throw Error(id+' did not use the dealt orientation');
         for(const r of [0,1]){
           get('[data-rev="'+r+'"]').click();
           if(get('.practice-symbols p').textContent!==MEANINGS[id][r].symbol||
@@ -60,13 +72,16 @@ async function check(browser,mobile){
     assert.equal(checks,78);
     assert.equal(await p.innerText('.practice-count'),'78 / 78');
     assert.equal(await p.locator('[data-do=practice-next]').isVisible(),false);
+    await p.locator('[data-do=practice-side][data-rev="0"]').click();
     await tap('practice-recall');
     await tap('practice-shuffle');
     assert.equal(await p.innerText('.practice-count'),'1 / 78');
+    assert.equal(await p.locator('.practice-face img.reverse').count(),1);
     assert.equal(await p.locator('.practice-symbols p').isVisible(),false);
     await tap('practice-show');
     assert.ok((await p.innerText('.practice-symbols p')).length);
     await tap('practice-next');
+    assert.equal(await p.locator('.practice-face img.reverse').count(),0);
     assert.equal(await p.locator('.practice-symbols p').isVisible(),false);
     if(mobile){
       await p.setViewportSize({width:320,height:568});
