@@ -125,9 +125,10 @@ async function flows({p,click,width}){
   assert.equal(Object.keys(snapshot.spreads).length,2);assert.equal(Object.keys(snapshot.templates).length,0);
   assert.deepEqual(snapshot.entries,{});
   await click('sp-new');await p.emulateMedia({reducedMotion:'reduce'});
-  for(let j=0;j<6;j++){
+  // Leave the Celtic cross selected for the ten-card flow below.
+  for(const j of [0,1,2,3,4,6,5]){
     await click('sp-layout');await click('sp-use',j);
-    const n=[3,3,3,5,7,10][j];
+    const n=[3,3,3,5,7,10,5][j];
     assert.equal(await slots().count(),n);
     await click('sp-view');assert.equal(await p.locator('.sp-positions .sp-slot').count(),n);
     await click('sp-view');assert.equal(await p.locator('.sp-board .sp-slot').count(),n);
@@ -399,4 +400,44 @@ async function migration({p,c,click,width}){
   console.log('Migration v1, IME, multi-tab conflict, 15 positions, template, Celtic, light mode passed');
 
 }
-run(flows).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});
+async function choices({p,click,width}){
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const question='A 留任，B 转岗，怎么选？';
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await width(1280);await p.goto(base+'#spreads');
+  await p.locator('.sp-quick').filter({hasText:'二选一牌阵'}).click();
+  await p.waitForSelector('.sp-board.sp-choice');
+  assert.match(await p.getAttribute('#sp-question','placeholder'),/A.*B/);
+  const labels=['取舍关键','A的优势','B的优势','A的劣势','B的劣势'];
+  for(const w of [1280,390,320]){
+    await width(w);
+    const boxes=await p.locator('.sp-choice .sp-card').evaluateAll(nodes=>nodes.map(el=>{
+      const {x,y,width,height}=el.getBoundingClientRect();
+      return {x,y,width,height};
+    }));
+    const [center,a,b,c,d]=boxes;
+    assert.ok(a.x===c.x&&b.x===d.x&&a.y===b.y&&c.y===d.y);
+    assert.ok(a.x+a.width<center.x&&center.x+center.width<b.x);
+    assert.ok(Math.abs(center.y-(a.y+c.y)/2)<1);
+    assert.ok(a.y+a.height<c.y&&b.x+b.width<=w);
+  }
+  await p.fill('#sp-question',question);
+  await click('sp-mode',1);await click('sp-next');await p.fill('#findCard','逆位月亮');
+  await click('confirm');await wait();await click('sp-mode',0);
+  for(let i=1;i<5;i++){
+    assert.ok((await p.innerText('.sp-next')).includes(labels[i]));
+    await click('sp-next');await wait();
+    assert.equal(await p.locator('.sp-slot.is-up').count(),i+1);
+  }
+  const read=()=>p.evaluate(async()=>Object.values((await api('state')).spreads)[0]);
+  const saved=await read();
+  assert.deepEqual(saved.layout.positions.map(p=>p.label),labels);
+  assert.deepEqual(saved.cards[0],{card:'M18',reversed:true});
+  assert.equal(new Set(saved.cards.map(x=>x.card)).size,5);
+  await p.reload();await p.fill('#sp-search','转岗');await click('sp-open');
+  await p.waitForSelector('.sp-board.sp-choice');
+  assert.equal(await p.inputValue('#sp-question'),question);
+  assert.deepEqual(await read(),saved);
+  console.log('Two choices, paired layout, physical and random cards, search and reload passed');
+}
+run(choices).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});

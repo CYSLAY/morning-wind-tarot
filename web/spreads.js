@@ -2,6 +2,7 @@
 const Spreads = (() => {
   const layout=(name,labels,cells)=>({name,positions:labels.split(' ').map((label,j)=>({label,x:cells[j][0],y:cells[j][1]}))});
   const row=[[0,0],[1,0],[2,0]];
+  const choice=layout('二选一牌阵','取舍关键 A的优势 B的优势 A的劣势 B的劣势',[[1,1],[0,0],[2,0],[0,2],[2,2]]);
   const presets=[
     layout('时间之流','过去 现在 未来趋势',row),
     layout('行动指引','现状 挑战 建议',row),
@@ -9,9 +10,12 @@ const Spreads = (() => {
     layout('五牌十字','现状 根基 过去影响 发展潜力 可能结果',[[1,1],[1,2],[0,1],[1,0],[2,1]]),
     layout('马蹄牌阵','过去 现在 隐藏影响 自身态度 他人影响 行动建议 可能结果',[[0,0],[0,1],[1,2],[2,2],[3,2],[4,1],[4,0]]),
     // Separate the crossing pair so both cards are tappable.
-    layout('凯尔特十字','现状 阻碍 目标 基础 过去影响 近期发展 自身立场 周围环境 期望担忧 可能结果',[[1,1],[2,1],[1,0],[1,2],[0,1],[3,1],[4,3],[4,2],[4,1],[4,0]])
+    layout('凯尔特十字','现状 阻碍 目标 基础 过去影响 近期发展 自身立场 周围环境 期望担忧 可能结果',[[1,1],[2,1],[1,0],[1,2],[0,1],[3,1],[4,3],[4,2],[4,1],[4,0]]),
+    choice
   ];
-  const purposes=['过去与未来','行动与建议','双方的关系','现状与走向','过程与影响','全面分析'];
+  const purposes=['过去与未来','行动与建议','双方的关系','现状与走向','过程与影响','全面分析','比较两个选项的优劣'];
+  const sameLayout=(a,b)=>a.name===b.name&&a.positions.length===b.positions.length&&
+    a.positions.every(({x,y,label},i)=>x===b.positions[i].x&&y===b.positions[i].y&&label===b.positions[i].label);
   let records={},templates={},work,design,selected,manual=false,changed=false,issue='',timer,writing,other;
   let query='',filter='all',listView=false,listAnchor;
   const copy=v=>JSON.parse(JSON.stringify(v));
@@ -165,8 +169,11 @@ const Spreads = (() => {
   function table(){
     const {layout}=work,dim=dimensions(layout),n=filled(work),total=work.cards.length;
     const compact=dim.w>=4||dim.h>2;
-    dim.celtic=layout.name==='凯尔特十字'&&JSON.stringify(layout.positions)===JSON.stringify(presets[5].positions);
-    const limit=[0,174,116,81,64,56,51,46][dim.h];
+    dim.celtic=sameLayout(layout,presets[5]);
+    const compare=sameLayout(layout,choice);
+    $('#sp-question').placeholder=compare?'例如：A 留任，B 转岗，怎么选？':'这次想问什么？';
+    $('#sp-notes').placeholder=compare?'对照 A 和 B 的优劣，结合中间那张牌，写下你最看重的因素。':'写下牌与问题的联系，或此刻的感受…';
+    const limit=compare?96:[0,174,116,81,64,56,51,46][dim.h];
     const gap=dim.w>4?6:dim.w===4?12:20;
     const next=work.cards.indexOf(null);
     const choices=btn('sp-mode','Sparkle','随机抽牌','','',`data-kind="draw" aria-pressed="${!manual}"`)+
@@ -178,7 +185,7 @@ const Spreads = (() => {
         ${btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view')}
       </div>
       ${next<0?'':`<div class="sp-modes" role="group" aria-label="录牌方式">${choices}</div>`}
-      <div class="sp-field"><div class="${board}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
+      <div class="sp-field"><div class="${board}${compare?' sp-choice':''}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
         ${layout.positions.map((p,j)=>slot(p,j,dim)).join('')}
       </div></div>
       <div class="sp-below${next>=0&&(compact||listView||dim.h>1)?' sp-pin':''}">
@@ -227,7 +234,7 @@ const Spreads = (() => {
       <div class="sp-paper paper">
         <div class="sp-top">
           <label class="sp-caption" for="sp-question">${icon('MoonStars',19)}占卜问题</label>
-          <textarea id="sp-question" name="question" placeholder="这次想问什么？" rows="1" maxlength="500"></textarea>
+          <textarea id="sp-question" name="question" rows="1" maxlength="500"></textarea>
           <div class="sp-details">
             <label class="sp-meta sp-querent" for="sp-querent"><span>${icon('Tag',16)}问卜人</span>
               <input id="sp-querent" name="querent" type="text" placeholder="输入姓名（选填）" maxlength="80" autocomplete="off" spellcheck="false" value="${esc(querent(work))}"></label>
@@ -238,7 +245,7 @@ const Spreads = (() => {
         <div class="sp-table" id="sp-table"></div>
         <div class="sp-bottom">
           <label class="sp-caption" for="sp-notes">${icon('Feather',19)}我的解读</label>
-          <textarea id="sp-notes" name="notes" rows="4" maxlength="10000" placeholder="写下牌与问题的联系，或此刻的感受…"></textarea>
+          <textarea id="sp-notes" name="notes" rows="4" maxlength="10000"></textarea>
           <footer>${btn('sp-new','Plus','新建牌阵')}${btn('sp-delete','Trash','删除记录','','删除这次牌阵','id="sp-remove"')}</footer>
         </div>
       </div>
@@ -401,10 +408,10 @@ const Spreads = (() => {
   }
   function layouts(){
     const option=(t,idx)=>{
-      const current=JSON.stringify(t.positions)===JSON.stringify(work.layout.positions)&&work.layout.name===t.name;
+      const current=sameLayout(t,work.layout);
       return `<div class="sp-option"><button class="sp-row" data-do="sp-use" data-id="${t.id||idx}" aria-pressed="${current}">
         ${diagram(t)}<span><strong>${esc(t.name)}<em>${t.positions.length} 张</em></strong>
-        <small>${esc(t.positions.map(p=>p.label).join(' · '))}</small></span>${current?icon('Check',18):''}</button>
+        <small>${t===choice?'比较 A、B 的优劣与取舍关键':esc(t.positions.map(p=>p.label).join(' · '))}</small></span>${current?icon('Check',18):''}</button>
         ${t.id?btn('sp-edit','PencilLine','','round','编辑模板',`data-id="${t.id}"`):''}</div>`;
     };
     pop('选择牌阵',`${btn('sp-create','Plus','自建牌阵','secondary')}
@@ -413,13 +420,13 @@ const Spreads = (() => {
   }
   function use(t,instant=false){
     const layout={name:t.name,positions:copy(t.positions)};
-    if(JSON.stringify(work.layout)===JSON.stringify(layout))return close();
+    if(sameLayout(work.layout,layout))return close();
     if(filled(work)){
       design=layout;
       pop('切换到「'+esc(t.name)+'」？',`<p>当前牌阵保留在历史里。新记录会沿用这次的${querent(work)?'问卜人和':''}问题，重新抽牌。</p>
         <div class="actions">${btn('close','','取消','secondary')}${btn('sp-switch','','新记录','primary')}</div>`);
     }else{
-      work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();
+      work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();resizeFields();
       if(!instant&&!manual)Ritual.deal();
       if(work.rev||changed)mark();
       remember();
