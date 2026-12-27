@@ -97,7 +97,8 @@ async function test(browser,width){
       throw Error('Unexpected write during read-only navigation: '+event.detail.key);
     }));
     const unchanged=async step=>{
-      assert.deepEqual(await snapshot(p),before,step);
+      assert.equal(before.version,5);
+      assert.deepEqual(await snapshot(p),{...before,version:6},step);
       assert.deepEqual(errors,[],step);
     };
     const entries=p.locator('#sp-list .sp-entry');

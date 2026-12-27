@@ -47,12 +47,12 @@ const server=http.createServer((req,res)=>{
       for(const [id,v] of Object.entries(versions))await cache.put('/cards/thumb/'+id+'.webp?v='+v,new Response('obsolete'));
       const previous=await caches.open(prefix+'44');
       await previous.put('/cards/thumb/M10.webp?v=3.5',new Response('obsolete'));
-      const priorShell=await caches.open(prefix+'58');
+      const priorShell=await caches.open(prefix+'59');
       await priorShell.put('/',new Response('obsolete'));
     },[cachePrefix,updated]);
     await p.goto(url+'#spreads');
     await p.waitForFunction(()=>navigator.serviceWorker.controller);
-    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'59']);
+    assert.deepEqual(await p.evaluate(()=>caches.keys()),[cachePrefix+'60']);
     const cached=await p.evaluate(async()=>{
       const cache=await caches.open((await caches.keys())[0]);return (await cache.keys()).map(r=>r.url);
     });
@@ -96,7 +96,7 @@ const server=http.createServer((req,res)=>{
     slow=false;
     await c.setOffline(true);await p.reload();await p.waitForSelector('#sp-list');
     assert.deepEqual(await served(),offline);
-    await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-slot');
+    await click('sp-new');await p.fill('#sp-question','离线测试');await click('sp-next');
     await p.waitForFunction(()=>!Spreads.pending()&&document.querySelector('.sp-slot.is-up img')?.naturalWidth);
     await p.reload();await p.getByText('离线测试',{exact:true}).waitFor();
     await click('day');
@@ -123,6 +123,6 @@ const server=http.createServer((req,res)=>{
     await p.getByRole('link',{name:'重新打开'}).click();
     await openDetail();
     assert.equal(await p.inputValue('#events'),'离线日记');
-    console.log('v59 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily cover, draw, note, partial spread and cache eviction passed');
+    console.log('v60 cache upgrade, M10 and legacy/current images, unknown query bypass, slow response, offline restart, 78 thumbnails, daily cover, draw, note, partial spread and cache eviction passed');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

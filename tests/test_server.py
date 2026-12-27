@@ -290,6 +290,50 @@ class JournalTests(unittest.TestCase):
         self.assertNotIn('querent', self.api()['spreads']['f' * 32])
         self.assertEqual(self.api(SNAPSHOT)['spreads'][0]['querent'], '甲 乙')
 
+    def test_spread_clarifiers(self):
+        whole = dict(slot=None, card='W01', reversed=False)
+        targeted = dict(slot=0, card='M18', reversed=True)
+        extras = [whole, targeted]
+        saved = self.api(SPREAD, 'PUT', dict(READING, clarifiers=extras, querent='小江'))
+        self.assertEqual(saved['clarifiers'], extras)
+        self.assertEqual(self.api(SPREAD, 'PUT', saved), saved)
+        legacy = dict(READING, rev=saved['rev'], notes='补写解读')
+        # Omitting extras must not delete them, attach them to a new main card
+        # or reuse them in the original positions.
+        for cards in [[None, CARD], [dict(CARD, card='W02'), None], [CARD, dict(CARD, card='W01')]]:
+            self.api(SPREAD, 'PUT', dict(legacy, cards=cards), expected=400)
+        self.assertEqual(self.api()['spreads'][ITEM_ID], saved)
+        updated = self.api(SPREAD, 'PUT', dict(legacy, cards=[dict(CARD, reversed=True), None]))
+        self.assertEqual(updated['clarifiers'], extras)
+        self.assertEqual(updated['querent'], '小江')
+        self.api(SPREAD, 'PUT', dict(saved, clarifiers=[]), expected=409)
+        cleared = self.api(SPREAD, 'PUT', dict(updated, clarifiers=[]))
+        self.assertNotIn('clarifiers', cleared)
+        self.assertEqual(cleared['rev'], updated['rev'] + 1)
+        self.assertEqual(self.api(SPREAD, 'PUT', dict(cleared, clarifiers=[])), cleared)
+
+    def test_clarifier_backup_and_validation(self):
+        extra = dict(slot=0, card='S04', reversed=True)
+        data = dict(name='晨风塔罗', schemaVersion=2, entries=[])
+        invalid = [None, {}, [None], [CARD], [dict(extra, slot=None, unknown=1)], [extra, extra],
+                   [dict(extra, card='M00')], [dict(extra, card='S15')], [dict(extra, reversed=1)],
+                   *[[dict(extra, slot=i)] for i in [-1, False, '0', 1, 2, 0.5]]]
+        for extras in invalid:
+            reading = dict(READING, id=ITEM_ID, clarifiers=extras)
+            self.api(SPREAD, 'PUT', reading, expected=400)
+            self.api(IMPORT, 'POST', dict(data, spreads=[reading]), expected=400)
+        self.api(SPREAD, 'PUT', dict(READING, cards=[None, None], clarifiers=[dict(extra, slot=None)]), expected=400)
+        remaining = [f'M{i:02}' for i in range(1, 22)] + [f'{s}{i:02}' for s in 'WCSP' for i in range(1, 15)]
+        all_cards = [dict(extra, card=code) for code in remaining]
+        self.api(SPREAD, 'PUT', dict(READING, clarifiers=all_cards), expected=400)
+        self.assertEqual(self.api()['spreads'], {})
+        bundle = dict(data, spreads=[dict(READING, id=ITEM_ID, clarifiers=all_cards[:-1])])
+        self.assertEqual(self.api(PREVIEW, 'POST', bundle)[0]['value']['clarifiers'], all_cards[:-1])
+        self.api(IMPORT, 'POST', bundle)
+        self.assertEqual(self.api()['spreads'][ITEM_ID]['clarifiers'], all_cards[:-1])
+        self.api(IMPORT, 'POST', dict(data, spreads=[dict(READING, id='f' * 32)]))
+        self.assertEqual(self.api(SNAPSHOT)['spreads'][0]['clarifiers'], all_cards[:-1])
+
     def test_spread_validation(self):
         for key in ['a' * 31, '1' * 33, 'A' * 32, 'z' * 32, '../templates/' + ITEM_ID, ITEM_ID + '/']:
             self.api('/api/spreads/' + key, 'PUT', READING, expected=404)

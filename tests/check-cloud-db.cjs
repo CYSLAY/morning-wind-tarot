@@ -194,11 +194,63 @@ async function test(db) {
   assert.deepEqual((await all()).find(row=>row.key===spread).value,named);
   await write(day,6,expanded);
   await invalid(put(day,7,entry));
+
+  const baseline=await all(), namedHistory=await history(spread);
+  await db.exec('reset role');
+  await db.exec(fs.readFileSync(path.resolve(__dirname,
+    '../supabase/migrations/20261227091437_spread_clarifiers.sql'),'utf8'));
+  const extra={slot:null,card:'W07',reversed:true};
+  const linked={slot:0,card:'S02',reversed:false};
+  const clarified={...named,clarifiers:[extra,linked]};
+  await db.exec('set role anon');
+  await denied(write(spread,58,clarified));
+  await db.exec('set role authenticated');
+  await login(other);
+  await denied(write(spread,58,clarified));
+  await login(owner);
+  await denied(get("select mw_private.valid('spreads/a',null) as data"));
+  await denied(get("select mw_private.valid_before_clarifiers('spreads/a',null) as data"));
+  assert.deepEqual(await all(),baseline);
+  assert.deepEqual(await history(spread),namedHistory);
+  await invalid(put(day,7,entry));
+  await invalid(write(day,7,{...expanded,clarifiers:[]}));
+  await invalid(write(template,2,{...layout,clarifiers:[extra]}));
+  for(const clarifiers of [null,{},0,'', [null],[false],[{}],[card],[{...extra,card:'M22'}],
+      [{...extra,reversed:1}],[{...extra,extra:true}],[{...extra,card:card.card}],
+      [extra,{...extra,reversed:false}],...[1,2,15,-1,0.5,'0',{},[],false].map(slot=>[{...extra,slot}])])
+    await invalid(write(spread,58,{...named,clarifiers}));
+  await invalid(write(spread,58,{...clarified,querent:'bad\nname'}));
+  await invalid(write(spread,58,{...clarified,cards:[card,card]}));
+  await invalid(write(spread,58,{...named,cards:[null,null],clarifiers:[extra]}));
+  assert.deepEqual(await all(),baseline);
+  const firstExtra=await write(spread,58,{...clarified,querent:' 小雨 '});
+  assert.equal(firstExtra.row.rev,59);
+  assert.deepEqual(firstExtra.row.value,clarified);
+  assert.deepEqual(await put(spread,59,reading),firstExtra);
+  assert.deepEqual(await write(spread,58,{...reading,clarifiers:[]}),{ok:false,row:firstExtra.row});
+  await invalid(put(spread,59,{...reading,cards:[{...card,card:'P14'},null]}));
+  await invalid(write(spread,59,{...reading,cards:[null,card]}));
+  await invalid(write(spread,59,{...reading,cards:[card,{card:extra.card,reversed:false}]}));
+  const flipped={...reading,cards:[{...card,reversed:false},null],notes:'补充说明'};
+  const legacy=await put(spread,59,flipped);
+  assert.deepEqual(legacy.row.value,{...clarified,...flipped});
+  const clearedExtras=await write(spread,60,{...flipped,clarifiers:[]});
+  assert.deepEqual(clearedExtras.row.value,{...flipped,querent:named.querent});
+  assert.deepEqual(await write(spread,61,{...flipped,clarifiers:[]}),clearedExtras);
+  assert.deepEqual((await history(spread)).slice(0,3),[clearedExtras.row,legacy.row,firstExtra.row]);
+  const remaining=Array.from('MWCSP').flatMap(suit=>Array.from({length:suit==='M'?22:14},(_,i)=>
+    suit+String(suit==='M'?i:i+1).padStart(2,'0'))).filter(id=>id!==card.card)
+    .map(id=>({...linked,card:id}));
+  await invalid(write(spread,61,{...named,clarifiers:remaining}));
+  const full={...reading,clarifiers:remaining.slice(0,76)};
+  assert.deepEqual((await write(spread,61,{...full,querent:''})).row.value,full);
+  assert.equal((await write(spread,62,null)).row.value,null);
+  assert.deepEqual((await write(spread,63,firstExtra.row.value)).row.value,clarified);
   await db.exec(`reset role; delete from auth.identities where user_id='${owner}'; set role authenticated;`);
   await denied(pull);
   await denied(put(day,4,null));
   await denied(history(day));
-  console.log('Passed PostgreSQL migration, account isolation, RLS, validation, revision conflicts, deletion and recovery.');
+  console.log('Passed PostgreSQL migration, account isolation, RLS, clarifiers, legacy writes, revision conflicts, deletion and recovery.');
 }
 
 (async () => {

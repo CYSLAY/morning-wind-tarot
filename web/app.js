@@ -412,7 +412,7 @@ function choose(id=null,r=false,slot=null){
   grid(true);
 }
 function libraryPage(){
-  app.innerHTML=`<section class="paper index library"><div class="section-top"><h1>牌意图鉴</h1><span>${new Set(latest().map(e=>e.card)).size} / 78 张有记录</span></div>
+  app.innerHTML=`<section class="paper index library"><div class="section-top"><h1>牌意图鉴</h1><span>${new Set(latest().map(e=>e.card)).size} / 78 张有记录</span>${btn('practice','CardsThree','记忆练习','practice-open','','aria-haspopup="dialog"')}</div>
     <div class="finds">${filterBar(library)}</div><div class="grid" id="grid"></div></section>`;
   grid();
 }
@@ -631,6 +631,8 @@ async function act(b,instant=false){
   const {do:action,id,index,rev}=b.dataset;
   const revision=modalRevision;
   const picking=modal.classList.contains('picker');
+  if(action==='practice')return Practice.open();
+  if(action.startsWith('practice-'))return Practice.act(b,instant);
   if(action.startsWith('personal-'))return Personal.act(b);
   if(action.startsWith('recap-'))return Recap.act(b);
   if(action.startsWith('backup-'))return Backup.act(b);

@@ -16,9 +16,9 @@ const journalStorage = (() => {
     if (!connection) {
       connection = new Promise((resolve, reject) => {
         let request, abandoned = false;
-        // v5 closes pre-name tabs before they can rewrite a named spread.
+        // v6 retires old tabs before they can drop clarifiers on a local write.
         // All object stores and existing records stay in place.
-        try { request = indexedDB.open(name, 5); } catch { reject(failure()); return; }
+        try { request = indexedDB.open(name, 6); } catch { reject(failure()); return; }
         const fail = error => {
           abandoned = true;
           clearTimeout(timer);
@@ -88,15 +88,25 @@ const journalStorage = (() => {
       new Date(time + ':00Z').toISOString().slice(0, 16) === time, '请选择有效的牌阵时间。');
     check(Array.isArray(body.cards) && body.cards.length === snapshot.positions.length, '请检查牌位数量。');
     const used = new Set();
-    const cards = Array.from(body.cards, item => {
-      if (item === null) return null;
+    const take = item => {
       const { card, reversed } = item || {};
       check(typeof card === 'string' && /^(?:M(?:[01]\d|2[01])|[WCSP](?:0[1-9]|1[0-4]))$/.test(card) &&
         typeof reversed === 'boolean' && !used.has(card), '请检查牌面和方向，同一张牌只能出现一次。');
       used.add(card);
       return { card, reversed };
+    };
+    const cards = Array.from(body.cards, item => item === null ? null : take(item));
+    const raw = Object.hasOwn(body, 'clarifiers') ? body.clarifiers : [];
+    check(Array.isArray(raw) && raw.length <= 78 - cards.length && (!raw.length || used.size),
+      '请先抽出主牌，并为剩余牌位预留足够的牌。');
+    const clarifiers = Array.from(raw, item => {
+      const slot = item?.slot;
+      check((slot === null || (Number.isInteger(slot) && cards[slot])) &&
+        Object.keys(item).length === 3, '请选择已有主牌的牌位，或为整个牌阵补牌。');
+      return { slot, ...take(item) };
     });
-    return { question: text(body.question, 500), time, notes: text(body.notes, 10000), layout: snapshot, cards, ...querent && { querent } };
+    return { question: text(body.question, 500), time, notes: text(body.notes, 10000), layout: snapshot, cards,
+      ...querent && { querent }, ...clarifiers.length && { clarifiers } };
   }
 
   async function api(path, method = 'GET', body) {
@@ -152,11 +162,20 @@ const journalStorage = (() => {
           reject(Object.assign(new Error('其他标签页已更新了这条记录。'), { status: 409, current }));
           return;
         }
-        if (collection === 'spreads' && fields && current?.querent && !Object.hasOwn(body, 'querent')) {
-          fields.querent = current.querent;
+        if (collection === 'spreads' && fields && current) {
+          if (current.querent && !Object.hasOwn(body, 'querent')) fields.querent = current.querent;
+          // A legacy client cannot clear a supplemental draw or retarget it to a different card.
+          if (current.clarifiers && !Object.hasOwn(body, 'clarifiers')) {
+            try {
+              check(current.clarifiers.every(({slot}) => slot === null ||
+                current.cards[slot].card === fields.cards[slot]?.card), '原牌位已有补牌，请重新打开牌阵后操作。');
+              fields = spread({...fields, clarifiers:current.clarifiers});
+            } catch (error) { reject(error); return; }
+          }
         }
         // Cleared optional fields are absent in the normalized document.
         if (!daily && current && fields && fields.querent === current.querent &&
+            !!fields.clarifiers === !!current.clarifiers &&
             Object.keys(fields).every(key =>
             JSON.stringify(fields[key]) === JSON.stringify(current[key]))) {
           result = current;

@@ -38,7 +38,9 @@ async function flows({p,click,width}){
   await p.goto(base+'#spreads');await p.waitForSelector('#sp-list');await fit();
   assert.equal(await slots().count(),0);
   await click('sp-new');await p.waitForSelector('#sp-table');
-  assert.equal(await slots().count(),3);
+  assert.equal(await slots().count(),0);
+  assert.equal(await p.locator('.sp-stock .mw-pack').count(),1);
+  await click('sp-view');assert.equal(await slots().count(),3);
   assert.equal(await filled(),0);
   const ask='我该怎样安排下个月的学习计划？';
   await p.fill('#sp-time','2026-12-16T08:35');
@@ -98,7 +100,7 @@ async function flows({p,click,width}){
   await p.fill('#sp-template-name','晴雨 <夜>');for(const v of [11,22,26,38])await click('sp-cell',v);
   for(const [j,v] of ['想法','障碍','帮助','结果'].entries())await p.fill('[data-slot="'+j+'"]',v);
   await click('sp-store');await p.waitForSelector('.sp-title:has-text("晴雨")');
-  assert.equal(await slots().count(),4);
+  await click('sp-view');assert.equal(await slots().count(),4);
   await p.fill('#sp-time','2026-12-18T09:52');
   await p.fill('#sp-question','自建测试');await click('sp-slot',1);await wait();
   await click('sp-new');await click('sp-layout');await click('sp-edit');await click('sp-drop');await click('sp-do-drop');
@@ -125,6 +127,7 @@ async function flows({p,click,width}){
   assert.equal(Object.keys(snapshot.spreads).length,2);assert.equal(Object.keys(snapshot.templates).length,0);
   assert.deepEqual(snapshot.entries,{});
   await click('sp-new');await p.emulateMedia({reducedMotion:'reduce'});
+  await click('sp-mode',1);
   // Leave the Celtic cross selected for the ten-card flow below.
   for(const j of [0,1,2,3,4,6,5]){
     await click('sp-layout');await click('sp-use',j);
@@ -207,7 +210,7 @@ async function names({p,click,width}){
   assert.equal(await field.inputValue(),raw,'autosave leaves the active input alone');
   await click('sp-layout');await click('sp-use',1);await wait();
   assert.equal((await records())[0].querent,name);
-  await click('sp-slot');await wait();
+  await click('sp-next');await wait();
   await click('sp-layout');await click('sp-use',2);await click('sp-switch');await wait();
   assert.equal(await field.inputValue(),name);
   assert.deepEqual((await records()).map(s=>s.querent),[name,name]);
@@ -325,7 +328,9 @@ async function shortcuts({p,click,width}){
   await click('sp-history');await p.waitForSelector('#sp-list');
   assert.equal(await p.locator('.sp-entry').count(),0,'a template is not a reading');
   await p.locator('.sp-quick').filter({hasText:'试用牌阵'}).click();
-  assert.equal(await p.locator('.sp-slot').count(),2);
+  assert.equal(await p.locator('.sp-stock').count(),1);
+  await click('sp-view');assert.equal(await p.locator('.sp-slot').count(),2);
+  await click('sp-view');
   await width(390,844);
   const notes=p.locator('#sp-notes');
   await notes.fill('甲乙丙'.repeat(720));
@@ -339,7 +344,7 @@ async function shortcuts({p,click,width}){
   assert.ok(bottom>0&&bottom<790,'typing should keep long notes above mobile navigation');
   await click('sp-history');await click('sp-open');
   assert.ok((await notes.inputValue()).endsWith('末尾'));
-  await click('sp-slot');
+  await click('sp-next');
   await p.goBack();
   await p.waitForSelector('#sp-list');
   const data=await p.evaluate(()=>api('state'));
@@ -383,15 +388,15 @@ async function migration({p,c,click,width}){
   await p.fill('#sp-template-name','十五星');
   const label='本周最值得优先采取的那一个具体行动';
   await p.fill('[data-slot="14"]',label);
-  await click('sp-store');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===15);
+  await click('sp-store');await p.waitForSelector('.sp-stock');
   await click('sp-view');
   const last=p.locator('.sp-positions .sp-position').last();
   assert.equal(await last.textContent(),'15'+label);
   assert.equal(await last.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),true);
   await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await p.waitForFunction(()=>!turning);
   await p.reload();await p.locator('.sp-entry').filter({hasText:'十五星'}).click();await p.waitForSelector('.sp-slot.is-up');
-  await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForFunction(()=>document.querySelectorAll('.sp-slot').length===10);
-  for(let j=0;j<10;j++){await click('sp-slot',j);await p.waitForFunction(()=>!turning&&!Spreads.pending())}
+  await click('sp-layout');await p.locator('[data-do="sp-use"][data-id="5"]').click();await click('sp-switch');await p.waitForSelector('.sp-stock');
+  for(let j=0;j<10;j++){await click('sp-next');await p.waitForFunction(()=>!turning&&!Spreads.pending())}
   await click('settings');await click('light');await click('close');await width(320,710);
   await click('sp-slot',3);await p.waitForSelector('.sp-adjust');
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
@@ -406,6 +411,8 @@ async function choices({p,click,width}){
   await p.emulateMedia({reducedMotion:'reduce'});
   await width(1280);await p.goto(base+'#spreads');
   await p.locator('.sp-quick').filter({hasText:'二选一牌阵'}).click();
+  await p.waitForSelector('.sp-stock');
+  await click('sp-mode',1);
   await p.waitForSelector('.sp-board.sp-choice');
   assert.match(await p.getAttribute('#sp-question','placeholder'),/A.*B/);
   const labels=['取舍关键','A的优势','B的优势','A的劣势','B的劣势'];
@@ -440,4 +447,80 @@ async function choices({p,click,width}){
   assert.deepEqual(await read(),saved);
   console.log('Two choices, paired layout, physical and random cards, search and reload passed');
 }
-run(choices).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});
+async function clarifiers({p,click,width}){
+  const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
+  const rows=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
+  const first=async()=>(await rows())[0];
+  const extra=()=>p.locator('.sp-extra');
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await width(390,844);await p.goto(base+'#spreads');await click('sp-new');
+  assert.equal(await p.locator('.sp-stock .mw-pack').count(),1);
+  assert.equal(await p.locator('.sp-slot').count(),0);
+  await click('sp-shuffle');await click('sp-shuffle');
+  assert.deepEqual(await rows(),[]);
+  await click('sp-deck');await wait();
+  await click('sp-slot',0);await click('sp-clarify');
+  assert.equal(await p.inputValue('#sp-target'),'0');
+  assert.equal(await p.locator('#sp-target option').count(),2);
+  await click('sp-extra-draw');await wait();
+  const a=await first();
+  assert.equal(a.cards.filter(Boolean).length,1);assert.equal(a.clarifiers[0].slot,0);
+  assert.equal(typeof a.clarifiers[0].reversed,'boolean');
+  await click('sp-next');await wait();await click('sp-next');await wait();
+  await click('sp-add');assert.equal(await p.inputValue('#sp-target'),'');
+  await click('sp-extra-pick');
+  assert.equal(await p.locator('.picker .tile').count(),74);
+  const choose=async()=>{
+    const tile=p.locator('.picker .tile').first();
+    const name=await tile.innerText(),id=await tile.getAttribute('data-id');
+    await p.fill('#findCard','逆位'+name);await click('confirm');await wait();
+    return {name,id};
+  };
+  const manual=await choose();
+  const saved=await first();
+  assert.deepEqual(saved.clarifiers,[a.clarifiers[0],{slot:null,card:manual.id,reversed:true}]);
+  assert.equal(new Set(saved.cards.concat(saved.clarifiers).map(x=>x.card)).size,5);
+  await p.reload();await p.fill('#sp-search',manual.name);await click('sp-open');
+  await p.waitForSelector('.sp-extra');assert.equal(await extra().count(),2);
+  assert.deepEqual(await first(),saved);
+  await click('sp-extra',1);await click('sp-orient');await wait();await click('sp-target-edit');
+  await p.selectOption('#sp-target','1');await click('sp-relink');await wait();
+  assert.deepEqual((await first()).clarifiers[1],{slot:1,card:manual.id,reversed:false});
+  await click('sp-extra');await click('sp-replace');
+  const newExtra=await p.locator('.picker .tile[aria-pressed="false"]').first().getAttribute('data-id');
+  await p.locator('.picker .tile[data-id="'+newExtra+'"]').click();await click('confirm');await wait();
+  assert.equal((await first()).clarifiers[0].card,newExtra);
+  assert.equal((await first()).clarifiers[0].slot,0);
+  const replace=async()=>{
+    await click('sp-slot');await click('sp-replace');
+    await p.locator('.picker .tile[aria-pressed="false"]').first().click();await click('confirm');
+    await p.waitForSelector('[data-do=sp-confirm-replace]');
+  };
+  await replace();await click('close');assert.deepEqual((await first()).cards,saved.cards);
+  await replace();await click('sp-confirm-replace');await wait();
+  assert.deepEqual((await first()).clarifiers.map(x=>x.slot),[null,1]);
+  await click('sp-slot',1);await click('sp-clear');await click('sp-confirm-clear');await wait();
+  assert.deepEqual((await first()).clarifiers.map(x=>x.slot),[null,null]);
+  for(let i=0;i<2;i++){
+    await click('sp-extra');await click('sp-clear');await click('sp-confirm-clear');await wait();
+  }
+  assert.equal(await extra().count(),0);assert.ok(!(await first()).clarifiers);
+  await width(1280);
+  for(let i=0;i<8;i++){
+    await click('sp-new');await click('sp-layout');
+    if(i===7){
+      await click('sp-create');await p.fill('#sp-template-name','自建补牌');
+      await click('sp-cell',12);await p.fill('[data-slot="0"]','单张');await click('sp-store');
+    }else await p.locator('[data-do="sp-use"][data-id="'+i+'"]').click();
+    await p.waitForSelector('.sp-stock');await click('sp-next');await wait();
+    await click('sp-add');await click('sp-extra-draw');await wait();
+    assert.equal(await extra().count(),1);
+    assert.equal(await p.locator('.sp-slot.is-up').count(),1);
+  }
+  assert.equal((await rows()).filter(x=>x.clarifiers?.length===1).length,8);
+  await click('sp-slot');await click('sp-clear');await click('sp-confirm-clear');await wait();
+  assert.equal(await extra().count(),0);
+  assert.equal(await p.locator('.sp-stock').count(),1);
+  console.log('All seven presets and custom layout, separate clarifiers, links, exclusions, orientation, reload, replacement and removal passed');
+}
+run(clarifiers).then(()=>run(choices)).then(()=>run(flows)).then(()=>run(migration)).then(()=>run(names)).then(()=>run(review)).then(()=>run(shortcuts)).catch(e=>{console.error(e);process.exitCode=1});

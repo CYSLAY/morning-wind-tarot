@@ -117,21 +117,34 @@ def checked_spread(data):
     values = data.get('cards')
     if not isinstance(values, list) or len(values) != len(layout['positions']):
         raise ValueError('请检查牌位数量。')
-    cards, used = [], set()
-    for item in values:
-        if item is None:
-            cards.append(None)
-            continue
+    used = set()
+
+    def take(item):
         if (not isinstance(item, dict) or not isinstance(item.get('card'), str)
                 or not CARD.fullmatch(item['card']) or type(item.get('reversed')) is not bool
                 or item['card'] in used):
             raise ValueError('请检查牌面和方向，同一张牌只能出现一次。')
         used.add(item['card'])
-        cards.append(dict(card=item['card'], reversed=item['reversed']))
+        return dict(card=item['card'], reversed=item['reversed'])
+
+    cards = [take(item) if item is not None else None for item in values]
+    extras = data.get('clarifiers', [])
+    if not isinstance(extras, list) or len(extras) > 78 - len(cards) or (extras and not used):
+        raise ValueError('请先抽出主牌，并为剩余牌位预留足够的牌。')
+    clarifiers = []
+    for item in extras:
+        if not isinstance(item, dict) or set(item) != {'slot', 'card', 'reversed'}:
+            raise ValueError('请检查补牌的牌面、方向和对应牌位。')
+        slot = item['slot']
+        if slot is not None and (type(slot) is not int or not 0 <= slot < len(cards) or not cards[slot]):
+            raise ValueError('请选择已有主牌的牌位，或为整个牌阵补牌。')
+        clarifiers.append(dict(slot=slot, **take(item)))
     fields = dict(question=checked_text(data.get('question'), 500), time=time,
                   notes=checked_text(data.get('notes'), 10000), layout=layout, cards=cards)
     if querent:
         fields['querent'] = querent
+    if clarifiers:
+        fields['clarifiers'] = clarifiers
     return fields
 
 
@@ -277,9 +290,18 @@ class Journal:
             if expected != (last if current else 0) or (delete and not current):
                 raise Conflict(current)
             if current and fields:
-                # Older editors omit the name. Only an explicit blank clears it.
-                if collection == 'spreads' and 'querent' not in data and current.get('querent'):
-                    fields['querent'] = current['querent']
+                if collection == 'spreads':
+                    # Older editors omit optional fields. Recheck inherited cards
+                    # against the edited spread, including their original targets.
+                    if 'querent' not in data and current.get('querent'):
+                        fields['querent'] = current['querent']
+                    if 'clarifiers' not in data and current.get('clarifiers'):
+                        for extra in current['clarifiers']:
+                            slot = extra['slot']
+                            if slot is not None and (slot >= len(fields['cards']) or not fields['cards'][slot]
+                                                     or fields['cards'][slot]['card'] != current['cards'][slot]['card']):
+                                raise ValueError('原牌位已有补牌，请重新打开牌阵后操作。')
+                        fields = checked_spread(dict(fields, clarifiers=current['clarifiers']))
                 if VALIDATORS[collection](current) == fields:
                     return current
             return self._append_item(db, collection, item_id, last + 1, fields)

@@ -84,7 +84,8 @@ const Backup=(()=>{
 
   function describe({kind,id,value:v}){
     if(kind==='entries')return id+' · '+card[v.card].title+' '+pos(v.reversed);
-    if(kind==='spreads')return [v.time.replace('T',' '),v.layout.name,v.querent].filter(Boolean).join(' · ');
+    if(kind==='spreads')return [v.time.replace('T',' '),v.layout.name,v.querent,
+      v.clarifiers?.length&&v.clarifiers.length+' 张补牌'].filter(Boolean).join(' · ');
     if(kind==='insights')return '我的牌意 · '+card[id.slice(0,3)].title+' '+pos(id.endsWith('-1'));
     return '自建牌阵 · '+v.name;
   }

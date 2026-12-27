@@ -24,6 +24,10 @@ const Spreads = (() => {
   const fresh=(layout=presets[0])=>({id:uid(),rev:0,question:'',querent:'',time:now(),notes:'',layout:copy(layout),cards:layout.positions.map(()=>null)});
   const querent=e=>(e.querent||'').trim();
   const filled=e=>e.cards.filter(Boolean).length;
+  const extras=e=>e.clarifiers||[];
+  const allCards=e=>e.cards.concat(extras(e));
+  const canAdd=()=>filled(work)>0&&extras(work).length<deck.length-work.cards.length;
+  let shuffled=[],mixing;
   const pending=()=>!!(changed||writing);
   const count=()=>Object.keys(records).length;
   const historyRows=()=>Object.values({...records,...drafts}).sort((a,b)=>
@@ -94,10 +98,12 @@ const Spreads = (() => {
     const sent=copy(work),seq=editSeq;
     // Always send an explicit empty string when clearing a previously saved name.
     sent.querent=querent(work);
+    sent.clarifiers=extras(sent);
     try{
       const saved=await api('spreads/'+sent.id,'PUT',sent).catch(e=>{
         // A previous request may have committed before losing its response.
-        if(e.status===409&&e.current&&querent(e.current)===sent.querent&&['time','question','notes','cards','layout'].every(field=>
+        if(e.status===409&&e.current&&querent(e.current)===sent.querent&&
+          JSON.stringify(extras(e.current))===JSON.stringify(sent.clarifiers)&&['time','question','notes','cards','layout'].every(field=>
           JSON.stringify(e.current[field])===JSON.stringify(sent[field])))return e.current;
         throw e;
       });
@@ -130,16 +136,16 @@ const Spreads = (() => {
     }
     return (await writing)&&(changed?flush():true);
   }
-  function load(record,draft=false,deal=false){
+  function load(record,draft=false){
     if($('#sp-list')){
       const row=document.querySelector('.sp-entry[data-id="'+record.id+'"]');
       if(row)listAnchor={id:record.id,top:row.getBoundingClientRect().top,y:window.scrollY};
       else{listAnchor=null;query='';filter='all'}
       if(!history.state?.spreadEditor)history.pushState({spreadEditor:true},'');
     }
-    close();work=record;listView=false;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
+    if(!record.rev&&!draft)manual=false;
+    shuffled=[];close();work=record;listView=false;issue=draft?'已恢复草稿，请核对后保存':'';changed=draft;
     editSeq++;remember();editor();window.scrollTo(0,0);
-    if(deal&&!manual)Ritual.deal();
   }
   function dimensions(layout){
     const xs=layout.positions.map(p=>p.x),ys=layout.positions.map(p=>p.y);
@@ -159,15 +165,49 @@ const Spreads = (() => {
     const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
       ${place}>
-      <span class="sp-card" style="${Sky.color(item?.card)}">${item?art(item.card,item.reversed,false,true):`<span class="turn-card"><span class="card-side cover"><img src="twin-orbit-stars.webp" class="art" alt="" draggable="false"></span><span class="card-side reveal" aria-hidden="true"></span></span>`}</span>
+      <span class="sp-card" style="${Sky.color(item?.card)}">${item?art(item.card,item.reversed,false,true):icon(manual?'Plus':'StarFour',18)}</span>
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
       ${item?`<span class="sp-name">${face.title} · ${pos(item.reversed)}</span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
         listView?`<span class="sp-name">${action}</span>`:''}
       ${tags?.length?`<span class="sp-tags">${esc(tags.join(' · '))}</span>`:''}
       ${listView?icon('CaretRight',18):''}</button>`;
   }
+  function stock(label){
+    return `<div class="sp-stock">
+      <div class="sp-stack">${Pack.stack('从牌堆抽一张','sp-deck')}</div>
+      <p role="status" id="sp-draw-prompt">${shuffled.length?'已洗牌 · ':''}第 1 张 · ${esc(label)}</p>
+      <div class="sp-cut">
+        ${btn('sp-shuffle','ArrowsLeftRight','洗牌','secondary')}
+        ${btn('sp-next','Sparkle','抽牌','sp-next')}
+      </div>
+    </div>`;
+  }
+  async function shuffle(instant){
+    const pack=$('.sp-stack .mw-pack');
+    if(!pack||pack===mixing)return;
+    const source=deck.slice(),order=[];
+    while(source.length){
+      const next=drawFromDeck(source);
+      source.splice(source.findIndex(c=>c.id===next.card),1);
+      order.push(next);
+    }
+    mixing=pack;
+    const controls=Array.from($('.sp-stock').querySelectorAll('button'));
+    controls.forEach(b=>b.disabled=true);
+    $('#sp-draw-prompt').textContent='洗牌中…';
+    try{
+      if(!instant)await Pack.shuffle(pack);
+      if(!pack.isConnected)return;
+      shuffled=order;
+      $('#sp-draw-prompt').textContent='已洗牌 · 第 1 张 · '+work.layout.positions[0].label;
+    }finally{
+      controls.forEach(b=>b.disabled=false);
+      if(mixing===pack)mixing=null;
+    }
+  }
   function table(){
     const {layout}=work,dim=dimensions(layout),n=filled(work),total=work.cards.length;
+    const stacked=!n&&!listView&&!manual;
     const compact=dim.w>=4||dim.h>2;
     dim.celtic=sameLayout(layout,presets[5]);
     const compare=sameLayout(layout,choice);
@@ -185,15 +225,16 @@ const Spreads = (() => {
         ${btn('sp-view',listView?'CardsThree':'Notebook',listView?'牌阵图':'牌位列表','sp-view')}
       </div>
       ${next<0?'':`<div class="sp-modes" role="group" aria-label="录牌方式">${choices}</div>`}
-      <div class="sp-field"><div class="${board}${compare?' sp-choice':''}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
+      ${stacked?stock(layout.positions[0].label):`<div class="sp-field"><div class="${board}${compare?' sp-choice':''}" style="--columns:${dim.w};--limit:${limit}px;--g:${gap}px">
         ${layout.positions.map((p,j)=>slot(p,j,dim)).join('')}
-      </div></div>
-      <div class="sp-below${next>=0&&(compact||listView||dim.h>1)?' sp-pin':''}">
-        ${next<0?`<span class="sp-hint">点牌面查看牌意或调整正逆位</span>`:
-          btn('sp-next',manual?'Cards':'Sparkle',`<span>${manual?'选':'抽'}第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next')}
+      </div></div>`}
+      <div class="sp-below${stacked?' sp-prelude':next>=0&&(compact||listView||dim.h>1)?' sp-pin':''}">
+        ${stacked?'':next<0?`<span class="sp-hint">点牌面查看牌意或调整正逆位</span>`:
+          btn('sp-next',manual?'Cards':'',`${manual?'':miniPack()}<span>${manual?'选':'抽'}第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next')}
         ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
-      </div>`;
-    if(next>=0&&!manual)$('#sp-table .sp-slot[data-index="'+next+'"]').setAttribute('data-next','');
+      </div>
+      ${n?clarifierPanel():''}`;
+    if(!stacked&&next>=0&&!manual)$('#sp-table .sp-slot[data-index="'+next+'"]').setAttribute('data-next','');
     statusLine();
   }
   // Show the full question and reading without nested scrolling.
@@ -254,50 +295,107 @@ const Spreads = (() => {
     $('#sp-notes').value=work.notes;
     table();resizeFields();
   }
-  const exclusions=j=>new Set(work.cards.filter((item,k)=>item&&k!==j).map(item=>item.card));
-  function pick(j){
-    const old=work.cards[j];
-    choose(old?.card,old?.reversed||false,{label:work.layout.positions[j].label,excluded:exclusions(j),
+  const miniPack=()=>`<span class="mw-pack sp-mini" aria-hidden="true">${Pack.skin()}</span>`;
+  // Main positions retain their layout indices. The preview extends that sequence
+  // with the separate clarification cards, never inserting them into the layout.
+  const isExtra=j=>j>=work.cards.length;
+  const targetName=slot=>slot===null?'整个牌阵':
+    (slot+1)+' · '+work.layout.positions[slot].label+' · '+card[work.cards[slot].card].title;
+  const positionName=j=>isExtra(j)?'补牌 '+(j-work.cards.length+1)+' · 澄清'+targetName(allCards(work)[j].slot):work.layout.positions[j].label;
+  function clarifierPanel(){
+    const list=extras(work);
+    const rows=list.map((item,i)=>{
+      const face=card[item.card],j=work.cards.length+i;
+      return `<button type="button" class="sp-extra" data-do="sp-extra" data-index="${j}">
+        <span class="sp-card" style="${Sky.color(item.card)}">${art(item.card,item.reversed)}</span>
+        <span class="sp-extra-text"><small>${icon('StarFour',13)} 补牌 ${i+1}</small>
+          <strong>${face.title} <em class="${item.reversed?'down':''}">${pos(item.reversed)}</em></strong>
+          <span>澄清 · ${esc(targetName(item.slot))}</span></span>${icon('CaretRight',16)}</button>`;
+    });
+    return `<section class="sp-extras" aria-label="补牌">
+      <div class="sp-extra-head">
+        <span>${list.length?'补牌 · '+list.length+' 张':'为整阵或单张牌补充解读'}</span>
+        ${canAdd()?btn('sp-add','',miniPack()+'补牌'+icon('Plus',16),'sp-add','添加补牌'):''}
+      </div>
+      ${rows.length?'<div class="sp-extra-list">'+rows.join('')+'</div>':''}
+    </section>`;
+  }
+  function clarify(slot=null,edit=false){
+    const options=work.cards.flatMap((item,i)=>item?[i]:[]);
+    pop(edit?'更改澄清对象':'补牌',`<label for="sp-target">澄清对象</label>
+      <select id="sp-target">${[null,...options].map(i=>`<option value="${i??''}"${slot===i?' selected':''}>${esc(targetName(i))}</option>`).join('')}</select>
+      <p class="muted">补牌单独展示，不占用主牌的牌位。</p>
+      <div class="actions">${edit?btn('sp-relink','Check','确认','primary'):
+        btn('sp-extra-pick','Cards','记录实体牌','secondary')+btn('sp-extra-draw','Sparkle','随机补牌','primary')}</div>`,'sp-clarify');
+  }
+  const chosenTarget=()=>$('#sp-target').value===''?null:Number($('#sp-target').value);
+  const exclusions=j=>new Set(allCards(work).filter((item,k)=>item&&k!==j).map(item=>item.card));
+  function putCard(j,item,slot){
+    if(!isExtra(j))work.cards[j]=item;
+    else{
+      work.clarifiers??=[];
+      work.clarifiers[j-work.cards.length]={slot,...item};
+    }
+    mark(false);
+  }
+  const destination=j=>$('.sp-table [data-index="'+j+'"] .sp-card');
+  function placeCard(j){
+    table();
+    const target=destination(j);
+    target.closest('button').scrollIntoView({block:'nearest',behavior:'instant'});
+    return target;
+  }
+  function pick(j,slot=allCards(work)[j]?.slot){
+    const old=allCards(work)[j];
+    const label=isExtra(j)?'补牌 · '+targetName(slot):positionName(j);
+    choose(old?.card,old?.reversed||false,{label,excluded:exclusions(j),
       async place(item){
         if(exclusions(j).has(item.card))return memo('这张牌已在阵中');
-        close();work.cards[j]=item;mark(false);table();await flush();
+        if(!isExtra(j)&&old&&old.card!==item.card&&extras(work).some(x=>x.slot===j)){
+          return pop('更换这张主牌？',`<p>「${card[old.card].title}」将换成「${card[item.card].title} · ${pos(item.reversed)}」。原来的补牌会保留，改为澄清整个牌阵。</p>
+            <div class="actions">${btn('close','','取消','secondary')}${btn('sp-confirm-replace','','确认更换','primary','','data-id="'+item.card+'" data-rev="'+Number(item.reversed)+'"')}</div>`);
+        }
+        close();putCard(j,item,slot);placeCard(j);await flush();
       }});
   }
-  async function flip(button,j,instant){
-    const used=exclusions(j),pool=deck.filter(c=>!used.has(c.id));
-    const chosen=drawFromDeck(pool),hash=location.hash,wasEditor=history.state?.spreadEditor;
+  async function flip(j,instant,slot){
+    const used=exclusions(j);
+    while(shuffled.length&&used.has(shuffled[0].card))shuffled.shift();
+    const chosen=shuffled.shift()||drawFromDeck(deck.filter(c=>!used.has(c.id)));
+    const hash=location.hash,wasEditor=history.state?.spreadEditor;
+    const source=$(isExtra(j)?'.sp-add .mw-pack':'#sp-table .mw-pack');
     turning=true;
-    work.cards[j]=chosen;mark(false);
+    putCard(j,chosen,slot);
     const controller=new AbortController();
     const saved=flush().then(ok=>{if(!ok)controller.abort();return ok});
     let target,revealed;
     function place(){
-      table();
-      target=$(`.sp-slot[data-index="${j}"] .sp-card`);
+      target=placeCard(j);
       return target;
     }
     try{
-      if(!instant)revealed=await Ritual.reveal($('.sp-card',button),chosen,place,controller.signal);
+      if(!instant)revealed=await Ritual.reveal(source,chosen,place,controller.signal);
       await saved;
     }finally{
       turning=false;
       if(!target)place();
       if(location.hash!==hash||(wasEditor&&!history.state?.spreadEditor))go(...route());
       else if(!modal.open&&!controller.signal.aborted){
-        target.closest('.sp-slot').focus({preventScroll:true});
+        target.closest('button').focus({preventScroll:true});
         if(revealed){
           Ritual.glow(target);
-          Ritual.glow($('.sp-slot[data-next] .sp-card'),200);
+          if(!isExtra(j))Ritual.glow($('.sp-slot[data-next] .sp-card'),200);
         }
       }
     }
   }
   function cardActions(preview){
-    const {reversed}=work.cards[selected];
+    const {reversed}=allCards(work)[selected];
     const detail=preview===reversed?'切换牌意仅供预览':'正在预览'+pos(preview);
     return `<div class="sp-adjust">
       <span role="status">牌阵中为${pos(reversed)} · ${detail}</span>
       ${btn('sp-orient','','改为'+pos(!reversed),'secondary','','data-rev="'+Number(!reversed)+'"')}
+      ${isExtra(selected)?btn('sp-target-edit','Tag','更改澄清对象','secondary'):canAdd()?btn('sp-clarify','Plus','为这张牌补牌','secondary'):''}
       ${btn('sp-replace','Cards','更换牌面','secondary')}${btn('sp-clear','X','移除','danger')}</div>`;
   }
   function fan(cards){
@@ -315,13 +413,14 @@ const Spreads = (() => {
     const time=e.time?Number(e.time.slice(8,10))+' 日  '+e.time.slice(11):'时间待填写';
     const status=drafts[e.id]?'待保存':state==='unfinished'?`未抽完 ${n}/${total}`:state==='unread'?'待解读':'';
     const snippet=e.notes.trim();
+    const more=extras(e).length;
     return `<button class="sp-entry" data-do="sp-open" data-id="${esc(e.id)}">
       <span class="sp-entry-text">
         <span class="sp-entry-info"><time>${esc(time)}</time>
           ${name?`<span class="sp-who" title="问卜人 · ${esc(name)}">${icon('Tag',14)}<bdi>${esc(name)}</bdi></span>`:''}
         </span>
         <strong>${esc(e.question.trim()||'未填写问题')}</strong>
-        <span class="sp-summary"><span>${esc(e.layout.name)}</span>
+        <span class="sp-summary"><span>${esc(e.layout.name)}${more?' · 补牌 '+more+' 张':''}</span>
           ${status?`<em>${esc(status)}</em>`:`<span>${total} 张</span>`}
         </span>
         ${snippet?`<span class="sp-excerpt">${icon('Feather',14)}<span>${esc(snippet.slice(0,140))}</span></span>`:''}
@@ -333,7 +432,7 @@ const Spreads = (() => {
     const fields=[querent(e),e.question,e.notes,e.layout.name,e.time.replace('T',' '),y+'/'+m+'/'+d,y+m+d,
       y+'年'+Number(m)+'月'+Number(d)+'日',y+'年'+m+'月'+d+'日'];
     if(fields.some(text=>text.toLowerCase().includes(q)))return true;
-    return term&&e.cards.some(item=>{
+    return term&&allCards(e).some(item=>{
       if(!item)return false;
       const c=card[item.card],orientation=pos(item.reversed);
       return [c.title+orientation,orientation+c.title,c.en,c.id,c.aliases].some(text=>text.toLowerCase().replace(/\s/g,'').includes(term));
@@ -418,7 +517,7 @@ const Spreads = (() => {
       ${Object.keys(templates).length?'<h3>我的牌阵</h3>'+Object.values(templates).map(option).join(''):''}
       <h3>经典牌阵</h3>${presets.map(option).join('')}`,'sp-dialog');
   }
-  function use(t,instant=false){
+  function use(t){
     const layout={name:t.name,positions:copy(t.positions)};
     if(sameLayout(work.layout,layout))return close();
     if(filled(work)){
@@ -426,8 +525,7 @@ const Spreads = (() => {
       pop('切换到「'+esc(t.name)+'」？',`<p>当前牌阵保留在历史里。新记录会沿用这次的${querent(work)?'问卜人和':''}问题，重新抽牌。</p>
         <div class="actions">${btn('close','','取消','secondary')}${btn('sp-switch','','新记录','primary')}</div>`);
     }else{
-      work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();resizeFields();
-      if(!instant&&!manual)Ritual.deal();
+      shuffled=[];work.layout=layout;work.cards=layout.positions.map(()=>null);close();table();resizeFields();
       if(work.rev||changed)mark();
       remember();
     }
@@ -475,9 +573,9 @@ const Spreads = (() => {
       design.id=uid();design.rev=0;memo('模板已在别处改动。再次保存会另建一份。');
     }finally{button.disabled=false}
   }
-  const previewCards=()=>work.cards.flatMap((item,slot)=>item?[{slot,id:item.card,r:slot===selected?inspect.r:item.reversed}]:[]);
+  const previewCards=()=>allCards(work).flatMap((item,slot)=>item?[{slot,id:item.card,r:slot===selected?inspect.r:item.reversed}]:[]);
   function inspectSlot(j){
-    const item=work.cards[j];
+    const item=allCards(work)[j];
     selected=j;
     showDetail(item.card,item.reversed);
   }
@@ -494,54 +592,79 @@ const Spreads = (() => {
         notes.scrollIntoView({block:'start'});
         break;
       }
-      case 'sp-next':{
-        const j=work.cards.indexOf(null);
-        if(j<0)return;
-        const slot=$('.sp-slot[data-index="'+j+'"]');
-        if(manual)pick(j);
-        else{
-          slot.scrollIntoView({block:'nearest'});
-          await flip(slot,j,instant);
-        }
+      case 'sp-shuffle':await shuffle(instant);break;
+      case 'sp-deck':case 'sp-next':{
+        const next=work.cards.indexOf(null);
+        if(next<0||mixing?.isConnected)return;
+        if(manual)pick(next);
+        else await flip(next,instant);
+        break;
+      }
+      case 'sp-add':if(canAdd())clarify();break;
+      case 'sp-extra':inspectSlot(j);break;
+      case 'sp-clarify':if(canAdd())clarify(selected);break;
+      case 'sp-target-edit':clarify(allCards(work)[selected].slot,true);break;
+      case 'sp-relink':{
+        const item=allCards(work)[selected],slot=chosenTarget();
+        close();
+        if(slot!==item.slot){item.slot=slot;mark(false);placeCard(selected);await flush()}
+        break;
+      }
+      case 'sp-extra-pick':case 'sp-extra-draw':{
+        if(!canAdd())return;
+        const slot=chosenTarget(),index=allCards(work).length;
+        if(action==='sp-extra-pick')pick(index,slot);
+        else{close();await flip(index,instant,slot)}
         break;
       }
       case 'sp-view':listView=!listView;table();$('.sp-view').focus({preventScroll:true});break;
       case 'sp-slot':{
         if(work.cards[j])inspectSlot(j);
         else if(manual)pick(j);
-        else await flip(b,j,instant);
+        else await flip(j,instant);
         break;
       }
       case 'sp-orient':{
-        const item=work.cards[selected],reversed=!!+b.dataset.rev;
+        const item=allCards(work)[selected],reversed=!!+b.dataset.rev;
         if(item.reversed===reversed)break;
         item.reversed=reversed;mark(false);table();showDetail(item.card,reversed);
         await flush();
         break;
       }
       case 'sp-clear':{
-        const item=work.cards[selected];
-        pop('移除这张牌？',`<p>将从「${positionTitle()}」移除${card[item.card].title} · ${pos(item.reversed)}。其他牌位、问题和解读都会保留。</p>
+        const item=allCards(work)[selected];
+        const more=extras(work);
+        const warning=isExtra(selected)||!more.length?'':filled(work)===1?'这是最后一张主牌，所有补牌也会一并移除。':
+          more.some(x=>x.slot===selected)?'这张牌的补牌将改为澄清整个牌阵。':'';
+        pop(isExtra(selected)?'移除这张补牌？':'移除这张牌？',`<p>将移除「${positionTitle()}」的${card[item.card].title} · ${pos(item.reversed)}。${warning}问题和解读会保留。</p>
           <div class="actions">${btn('sp-cancel-clear','','取消','secondary')}${btn('sp-confirm-clear','','确认移除','danger')}</div>`);
         break;
       }
       case 'sp-cancel-clear':showDetail(inspect.id,inspect.r);break;
       case 'sp-confirm-clear':
-        work.cards[selected]=null;
+        if(isExtra(selected))work.clarifiers.splice(selected-work.cards.length,1);
+        else{
+          work.cards[selected]=null;
+          if(!filled(work))work.clarifiers=[];
+          else for(const item of extras(work))if(item.slot===selected)item.slot=null;
+        }
         close();mark(false);table();await flush();break;
       case 'sp-replace':pick(selected);break;
-      case 'sp-new':if(await flush())load(fresh(work?.layout),false,!instant);break;
+      case 'sp-confirm-replace':
+        for(const item of extras(work))if(item.slot===selected)item.slot=null;
+        close();putCard(selected,{card:id,reversed:!!+b.dataset.rev});placeCard(selected);await flush();break;
+      case 'sp-new':if(await flush())load(fresh(work?.layout));break;
       case 'sp-start':{
         const t=templates[id]||presets[+id];
-        if(t)load(fresh({name:t.name,positions:t.positions}),false,!instant);
+        if(t)load(fresh({name:t.name,positions:t.positions}));
         break;
       }
       case 'sp-design':load(fresh());builder();break;
       case 'sp-layout':if(await flush()&&b.isConnected)layouts();break;
-      case 'sp-use':use(templates[id]||presets[+id],instant);break;
+      case 'sp-use':use(templates[id]||presets[+id]);break;
       case 'sp-switch':{
         const draft=fresh(design);draft.question=work.question;draft.querent=querent(work);
-        load(draft,false,!instant);if(draft.question||draft.querent)mark();break;
+        load(draft);if(draft.question||draft.querent)mark();break;
       }
       case 'sp-create':builder();break;
       case 'sp-edit':builder(templates[id]);break;
@@ -598,7 +721,7 @@ const Spreads = (() => {
   document.addEventListener('compositionend',e=>{
     if(e.target.matches('#sp-querent,#sp-question,#sp-notes')){composing=false;reading(e)}
   });
-  const positionTitle=()=>esc(work.layout.positions[selected].label);
+  const positionTitle=()=>esc(positionName(selected));
   return {act,cardActions,count,exportData,flush,pending,positionTitle,render,update,previewCards,inspectSlot};
 
 })();

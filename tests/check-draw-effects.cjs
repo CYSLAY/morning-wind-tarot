@@ -83,14 +83,23 @@ async function check(browser,mobile){
     const daily=await p.getAttribute(face,'alt');
     await tap('#nav [data-do="spreads"]');
     await click('sp-new');await progress(0);
-    await draw(slot(2),slot(2)+'.is-up');await progress(1);
+    assert.equal(await p.locator('.sp-slot').count(),0);
+    await click('sp-shuffle');
+    await p.waitForSelector('.sp-stack .is-mixing');
+    await p.waitForFunction(()=>document.querySelector('#sp-draw-prompt')?.textContent.includes('已洗牌'));
+    await progress(0);
+    await draw(next,slot(0)+'.is-up');await progress(1);
     let saved;
-    for(const i of [0,1]){
+    for(const i of [1,2]){
       assert.ok((await p.innerText(next)).includes('抽第 '+(i+1)+' 张'));
       await draw(next,slot(i)+'.is-up');
-      saved=await progress(i+2);
+      saved=await progress(i+1);
     }
     assert.ok(await p.locator(next).isHidden());
+    await click('sp-add');await p.selectOption('#sp-target','1');
+    await draw('[data-do="sp-extra-draw"]','.sp-extra');
+    assert.equal(await p.locator('.sp-extra').count(),1);
+    assert.deepEqual(await progress(3),saved);
     await click('sp-history');await click('sp-open');
     assert.deepEqual(await progress(3),saved);
     await tap('#nav [data-do="day"]');

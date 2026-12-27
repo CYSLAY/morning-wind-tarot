@@ -137,8 +137,8 @@ const Cloud = (() => {
   }
   function equal(a,b){return JSON.stringify(a)===JSON.stringify(b)}
   async function put(who,key,rev,value,allowConflict=false){
-    // Only a name-aware client can explicitly clear a name. Older tabs omit it.
-    const doc=key.startsWith('spreads/')&&value?{querent:'',...value}:value;
+    // Empty values explicitly clear optional fields. Older tabs omit them.
+    const doc=key.startsWith('spreads/')&&value?{querent:'',clarifiers:[],...value}:value;
     const result=await rpc(who,'put',{p_key:key,p_rev:rev,p_value:doc});
     assert(typeof result?.ok==='boolean'&&result.row?.key===key,'无法核实云端写入，请重试。');
     const item=parse(result.row);
@@ -196,20 +196,22 @@ const Cloud = (() => {
       const change={localRev:l?.rev||0,baseRev:base?.rev||0};
       // An old client may have acknowledged the same revision without seeing
       // new fields. Rehydrate untouched records and flag divergent edits.
-      const oldSpread=key.startsWith('spreads/')&&base&&!base.querentAware;
-      const legacy=oldSpread||(key.startsWith('entries/')&&base&&!base.reviewAware);
-      const extended=legacy&&r?.value&&(oldSpread?r.value.querent:
-        r.value.morning||r.value.verdict||r.value.pinned);
+      const unseen=[];
+      if(base&&key.startsWith('spreads/')){
+        if(!base.querentAware)unseen.push('querent');
+        if(!base.clarifiersAware)unseen.push('clarifiers');
+      }
+      if(base&&key.startsWith('entries/')&&!base.reviewAware)unseen.push('morning','verdict','pinned');
+      const extended=unseen.some(field=>r?.value?.[field]);
       if(!r){
         // A deletion predating enrollment is not an instruction to delete elsewhere.
         if(l.value!==null)uploads.push({key,l,change});
       }else if(!l){
         pending.push({...change,remote:r,download:true});
       }else if(equal(l.value,r.value)){
-        if(legacy||l.rev!==base?.localRev||r.rev!==base.rev)pending.push({...change,remote:r});
+        if(unseen.length||l.rev!==base?.localRev||r.rev!==base.rev)pending.push({...change,remote:r});
       }else if(l.rev===base?.localRev&&(r.rev>base.rev||extended&&r.rev===base.rev&&
-          (oldSpread?equal(l.value,{...r.value,querent:undefined}):
-            ['card','reversed','events','reflection'].every(k=>l.value?.[k]===r.value[k])))){
+          equal(l.value,Object.fromEntries(Object.entries(r.value).filter(([field])=>!unseen.includes(field)))))){
         pending.push({...change,remote:r,download:true});
       }else if(!extended&&r.rev===base?.rev&&l.rev>base.localRev){
         uploads.push({key,l,change});

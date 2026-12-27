@@ -103,6 +103,8 @@ function mock(){
       // An explicit empty string clears the name. Stored rows and RPC responses omit it.
       assert.equal(typeof value.querent,'string','v51 always supplies querent on spread writes');
       if(value.querent==='')delete value.querent;
+      assert.ok(Array.isArray(value.clarifiers),'clarifiers are always explicit on new-client spread writes');
+      if(!value.clarifiers.length)delete value.clarifiers;
     }else assert.ok(!Object.hasOwn(value||{},'querent'));
     const row={key,rev:rev+1,value,at:new Date().toISOString()};
     if(!logs.has(key))logs.set(key,[]);
@@ -307,7 +309,7 @@ async function upgradeAndInsights(browser){
   const up='insights/M18-0',down='insights/M18-1';
   const value=({id,date,rev,updatedAt,...v})=>v;
   const prior=await pc.state();
-  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),5);
+  assert.equal(await pc.p.evaluate(async()=>(await browserJournal.open()).version),6);
   assert.deepEqual(prior.entries[date],legacy.days[0]);
   assert.deepEqual(prior.spreads[spreadID],legacy.spreads[0]);
   assert.deepEqual(prior.templates[templateID],legacy.templates[0]);
@@ -400,7 +402,7 @@ async function upgradeAndInsights(browser){
   assert.deepEqual(await versions(down),[reversed]);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v3 → v5 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
+  console.log('v3 → v6 upgrade, daily metadata, separate orientations, offline conflicts, archive and historical restore passed');
 }
 
 async function spreadQuerent(browser){
@@ -422,7 +424,7 @@ async function spreadQuerent(browser){
     spreads:[{...old,id:spreadID,...reading},{...old,id:editedID,...reading,rev:old.rev+1,notes}],
     bases:[key,editedKey].map(k=>({key:k,rev:server.latest(k).rev,localRev:old.rev}))
   },true,4);
-  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),5);
+  assert.equal(await phone.p.evaluate(async()=>(await browserJournal.open()).version),6);
   assert.equal((await phone.state()).spreads[spreadID].querent,undefined);
   await phone.settings();await phone.click('cloud-enable');
   await phone.p.waitForFunction(()=>Cloud.status().enabled&&!Cloud.status().busy);
@@ -455,7 +457,66 @@ async function spreadQuerent(browser){
   assert.deepEqual(server.logs.get(key).map(r=>r.value.querent),[named.querent,renamed.querent,undefined]);
   assert.deepEqual(server.errors,[]);
   await pc.p.context().close();await phone.p.context().close();
-  console.log('v4 → v5 spread names, legacy hydration, conflict protection, rename and explicit clearing passed');
+  console.log('v4 → v6 spread names, legacy hydration, conflict protection, rename and explicit clearing passed');
+}
+
+async function spreadClarifiers(browser){
+  const server=mock(),pc=await client(browser,server,1280,{});
+  const key='spreads/'+spreadID,editedID='e'.repeat(32),editedKey='spreads/'+editedID;
+  const named={...reading,querent:'原问卜人'};
+  const targeted={slot:0,card:'C01',reversed:true},whole={slot:null,card:'S02',reversed:false};
+  const clarifiers=[targeted,whole];
+  await pc.enable();
+  for(const extras of [null,{},[null],[reading.cards[0]],[{...targeted,card:'W03'}],[targeted,targeted],
+    [{...targeted,other:1}],[{...targeted,card:'W15'}],[{...whole,reversed:0}],
+    ...[1,2,-1,0.5,false,'0'].map(slot=>[{...targeted,slot}])]){
+    await assert.rejects(pc.write(key,{...named,rev:0,clarifiers:extras}));
+  }
+  await assert.rejects(pc.write(key,{...named,rev:0,cards:[null,null],clarifiers:[whole]}));
+  const local=await pc.write(key,{...named,rev:0,clarifiers});
+  await pc.write(editedKey,{...named,rev:0,clarifiers});
+  await pc.sync();
+  assert.deepEqual(server.latest(key).value,{...named,clarifiers});
+  assert.deepEqual(await pc.write(key,{...named,rev:local.rev}),local,'legacy no-op preserves extras');
+  for(const cards of [[null,reading.cards[0]],[{card:'S03',reversed:false},null],[reading.cards[0],whole]]){
+    await assert.rejects(pc.write(key,{...named,cards,rev:local.rev}));
+  }
+  assert.deepEqual((await pc.state()).spreads[spreadID],local);
+
+  // A v5 phone understood the name but not the extra cards on a synced row.
+  const phone=await client(browser,server,390,{
+    spreads:[{...old,id:spreadID,...named},{...old,id:editedID,...named,rev:old.rev+1,notes:'补写'}],
+    bases:[key,editedKey].map(k=>({key:k,rev:server.latest(k).rev,localRev:old.rev,querentAware:true}))
+  },true,5);
+  await phone.settings();await phone.click('cloud-enable');
+  await phone.p.waitForFunction(()=>Cloud.status().enabled&&!Cloud.status().busy);
+  await phone.close();
+  const rows=(await phone.state()).spreads;
+  assert.deepEqual(rows[spreadID].clarifiers,clarifiers);
+  assert.equal(rows[spreadID].querent,named.querent);
+  assert.equal(rows[editedID].notes,'补写');
+  assert.deepEqual(await phone.p.evaluate(()=>Cloud.conflicts().map(c=>c.key)),[editedKey]);
+  assert.equal(server.calls.filter(c=>c.device===phone.device&&c.proc==='mw_put').length,0);
+  await phone.p.evaluate(()=>Cloud.resolve(Cloud.conflicts()[0],false));
+  assert.deepEqual((await phone.state()).spreads[editedID].clarifiers,clarifiers);
+  const changed=[{...targeted,reversed:false},whole];
+  await phone.write(key,{...rows[spreadID],clarifiers:changed});await phone.sync();await pc.sync();
+  const received=(await pc.state()).spreads[spreadID];
+  assert.deepEqual(received.clarifiers,changed);
+  const cleared=await pc.write(key,{...received,clarifiers:[]});
+  assert.ok(!Object.hasOwn(cleared,'clarifiers'));
+  assert.equal(cleared.rev,received.rev+1);
+  assert.deepEqual(await pc.write(key,{...cleared,clarifiers:[]}),cleared);
+  await pc.sync();await phone.sync();
+  assert.deepEqual(server.latest(key).value,named);
+  assert.ok(!Object.hasOwn((await phone.state()).spreads[spreadID],'clarifiers'));
+  const [latest,prior]=await phone.p.evaluate(key=>Cloud.versions(key),key);
+  await phone.p.evaluate(([row,rev])=>Cloud.restore(row,rev),[prior,latest.rev]);
+  await pc.sync();
+  assert.deepEqual((await pc.state()).spreads[spreadID].clarifiers,changed);
+  assert.deepEqual(server.errors,[]);
+  await pc.p.context().close();await phone.p.context().close();
+  console.log('v5 → v6 spread clarifiers, validation, hydration, editing, clearing and restore passed');
 }
 
 async function sameDay(browser){
@@ -692,7 +753,7 @@ async function waitUntil(condition,label,timeout=10000){
     args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
   const server=mock();
   try{
-    await run(browser,server);await upgradeAndInsights(browser);await spreadQuerent(browser);await sameDay(browser);
+    await run(browser,server);await upgradeAndInsights(browser);await spreadQuerent(browser);await spreadClarifiers(browser);await sameDay(browser);
     await retryEnrollment(browser);await daySyncLink(browser);
     await drawAndClose(browser);await drawAndClose(browser,true);await competingDraw(browser);
     await siblingTabs(browser);

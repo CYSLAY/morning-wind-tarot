@@ -189,23 +189,6 @@ const Ritual=(()=>{
     }
   }
 
-  // Newly dealt backs fan into the actual grid, including custom layouts.
-  // Animate the inner skin only so tapping the target never has to wait.
-  function deal(){
-    const board=document.querySelector('.sp-board');
-    if(!board||reduced.matches||!board.animate)return;
-    const base=board.getBoundingClientRect();
-    const items=Array.from(board.querySelectorAll('.turn-card'),el=>[el,el.getBoundingClientRect()]);
-    for(const [j,[el,box]] of items.entries()){
-      const dx=base.left+base.width/2-box.left-box.width/2;
-      const dy=base.top+base.height/2-box.top-box.height/2;
-      el.animate([
-        {opacity:0,transform:`translate(${dx}px,${dy}px) rotate(-8deg) scale(.93)`},
-        {opacity:1,offset:.3},
-        {opacity:1,transform:'translate(0,0) rotate(0deg) scale(1)'}
-      ],{duration:300,delay:Math.min(j,7)*40,easing:out,fill:'backwards'});
-    }
-  }
   function glow(card,delay=0){
     if(!card?.animate||reduced.matches||document.hidden)return;
     const halo=document.createElement('span');
@@ -215,5 +198,5 @@ const Ritual=(()=>{
       {opacity:0,transform:'scale(1.09)'}],{duration:500,delay,fill:'both'});
     effect.onfinish=effect.oncancel=()=>halo.remove();
   }
-  return {reveal,deal,glow};
+  return {reveal,glow};
 })();
