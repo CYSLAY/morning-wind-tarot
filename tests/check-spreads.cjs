@@ -599,6 +599,12 @@ async function clarifiers({p,click,width}){
           labels.every(el=>el.scrollWidth<=el.clientWidth+1);
       });
       assert.ok(clear,'no overlap or clipping at '+w+'px');
+      const hint=p.locator('.sp-below .sp-hint');
+      if(await hint.count()){
+        const row=await p.locator('.sp-below > *').evaluateAll(items=>items.map(el=>el.getBoundingClientRect()));
+        assert.ok(Math.max(...row.map(r=>r.top))<Math.min(...row.map(r=>r.bottom)),
+          'progress, clarifier and reading stay visible on the same row at '+w+'px');
+      }
     }
     await p.setViewportSize(viewport);
   }
