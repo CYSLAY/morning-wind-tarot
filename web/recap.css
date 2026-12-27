@@ -1,16 +1,13 @@
 /* 月度复盘。沿用日历的主题变量、牌图和日记行。 */
 .recap[open] {
   --inset:clamp(17px,3.4vw,32px);--cool:#28626b;
-  width:min(94vw,742px);padding:0 var(--inset) var(--inset);
+  width:min(94vw,742px);--dialog-pad:var(--inset);
   max-height:92vh;max-height:92dvh;font-variant-numeric:tabular-nums;
 }
 .dark .recap[open] {--cool:#a8ceed}
 .recap [hidden] {display:none}
-.recap .modal-top {
-  position:sticky;z-index:1;top:0;min-height:76px;padding-block:12px;
-  margin:0 calc(-1 * var(--inset));padding-inline:var(--inset);
-  background:var(--sheet) var(--paper-texture);border-bottom:1px solid var(--rule)
-}
+.recap .modal-scroll {padding-top:0}
+.recap .modal-top {min-height:76px;padding-block:12px}
 .recap .modal-top h2 {font-size:23px;letter-spacing:.05em}
 .recap .round {margin:0}
 .recap .modal-top button[data-do=close] {margin-right:-8px;color:var(--sub)}
@@ -18,7 +15,7 @@
 .recap-nav time {font-size:16px;min-width:6em;text-align:center;white-space:nowrap}
 .recap-back {font-size:14px;margin-left:auto;color:var(--gold);gap:4px;min-height:40px}
 .recap-back:hover {text-decoration:underline}
-.recap button {scroll-margin:85px 0 20px}
+.recap button {scroll-margin:12px 0 20px}
 .recap button:focus-visible,.recap summary:focus-visible {outline-offset:1px}
 .recap p {font-size:13px;line-height:1.65;text-wrap:pretty}
 .recap h3 {font:700 19px/1.5 var(--serif);letter-spacing:.035em;margin-bottom:10px}
@@ -69,7 +66,7 @@
 .recap-tags {display:flex;gap:8px;flex-wrap:wrap}
 .recap-tag {font-size:14px;padding:7px 12px;min-height:38px;background:var(--soft);overflow-wrap:anywhere}
 .recap-tag b {font-size:13px}
-.recap summary {cursor:pointer;color:var(--gold);font-size:14px;padding-block:10px;scroll-margin:85px 0 0}
+.recap summary {cursor:pointer;color:var(--gold);font-size:14px;padding-block:10px;scroll-margin:12px 0 0}
 .recap summary:hover {text-decoration:underline}
 .recap-bar {
   display:grid;grid-template-columns:4.4em minmax(24px,1fr) 3em 3.7em;
@@ -105,7 +102,6 @@
 }
 @media (max-width:350px) {
   .recap .modal-top h2 {font-size:17px;letter-spacing:0}
-  .recap .round {width:33px}
   .recap-nav time {font-size:14px}
   .recap-nav .round {width:30px}
   .recap-card {gap:9px}

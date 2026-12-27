@@ -179,10 +179,21 @@ input{min-width:0;background:none;border:none;height:45px;width:100%;border-radi
 }
 .log,.two>*{min-width:0}
 /* Anchor dialogs to the viewport even when the card grid is scrolled far down. */
-dialog{position:fixed;inset:0;margin:auto;width:min(465px,94vw);max-width:none;border:none;padding:28px;max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain}
+dialog{position:fixed;inset:0;margin:auto;width:min(465px,94vw);max-width:none;border:none;--dialog-pad:28px;padding:var(--dialog-pad);max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:#021e26a1;backdrop-filter:blur(5px)}
 .modal-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .modal-top .round{margin-right:-8px}
+.modal-top h2{min-width:0}
+.modal-top [data-do="close"]{flex:none;width:44px;height:44px}
+.modal-top [data-do="close"]:focus-visible{outline-width:2px;outline-offset:-4px}
+.modal-top [data-do="close"]:active{background:var(--wash)}
+.modal-top [data-do="close"] .glyph{pointer-events:none}
+dialog[open]:has(>.modal-scroll){display:flex;flex-direction:column;overflow:hidden;padding:0}
+:where(dialog:has(>.modal-scroll))>.modal-top{
+ flex:none;margin:0;padding:12px var(--dialog-pad) 10px;border-bottom:1px solid var(--rule)
+}
+.modal-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px var(--dialog-pad) var(--dialog-pad)}
+dialog:has(>.modal-scroll)>#dialog-message{margin:0;padding:10px var(--dialog-pad);border-top:1px solid var(--rule)}
 .modal-top h2{font-size:25px;letter-spacing:.06em}
 .modal-top small{display:inline-block;letter-spacing:.12em;font:13px var(--latin);letter-spacing:.12em;color:var(--gold);padding-left:12px}
 .actions{margin-top:24px;display:flex;align-items:center;gap:12px;justify-content:flex-end;flex-wrap:wrap}
@@ -306,7 +317,7 @@ dialog::backdrop{background:#021e26a1;backdrop-filter:blur(5px)}
  .monthtop{gap:4px;margin-bottom:6px}.monthtop h2{font-size:20px}.calendar{row-gap:5px}
  .calendar button{font-size:15px}.legend{margin-top:18px}
  .past-title{padding-top:18px;padding-bottom:12px}
- dialog{padding:20px;border-radius:18px}
+ dialog{--dialog-pad:20px;border-radius:18px}
  .picker[open]{width:100%;max-height:94dvh;border-radius:20px 20px 0 0;margin:auto auto 0;padding:20px 20px 0}
  .picker .grid{height:60dvh}.modal-top h2{font-size:22px}
  .pick-foot{gap:10px;flex-wrap:wrap;padding:13px 0 calc(14px + env(safe-area-inset-bottom))}

@@ -214,7 +214,7 @@
 .sp-designer p{font-size:14px;line-height:1.65;margin:12px 0;color:var(--sub)}
 .sp-designer .actions{margin-top:18px}
 .sp-designer .actions button:not(.round){padding:0 14px}
-.sp-designer .round{margin-right:auto}
+.sp-designer .actions .round{margin-right:auto}
 .sp-input{width:100%;height:42px}
 .sp-create-fields{display:grid;grid-template-columns:1.12fr 1fr;gap:20px}
 #sp-cells{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;align-self:start}
@@ -294,7 +294,7 @@
  .sp-below.sp-pin{position:sticky;bottom:calc(59px + env(safe-area-inset-bottom));background:#0a1229;z-index:1;padding:7px var(--pad);margin:12px calc(-1 * var(--pad)) -9px}
  .sp-next{font-size:14px;min-height:41px;padding:7px 14px}
  .sp-below .sp-hint{font-size:12px}
- .sp-dialog .modal-top{margin-bottom:12px}
+ .sp-dialog .modal-scroll{padding-top:12px}
  .sp-dialog .sp-row{gap:10px}
  .sp-diagram{width:49px}
  .sp-adjust{gap:6px}
@@ -321,6 +321,6 @@
  #sp-cells{width:min(100%,320px);margin:auto}
  #sp-labels{max-height:155px}
  .sp-designer .actions{gap:7px}
- .sp-designer .modal-top{margin-bottom:10px}
+ .sp-designer .modal-scroll{padding-top:10px}
  .sp-designer .actions button:not(.round){font-size:14px;padding:0 10px}
 }

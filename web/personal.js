@@ -5,6 +5,8 @@ const Personal=(()=>{
   const address=(id,r)=>id+'-'+Number(r);
   const active=()=>modal.open&&modal.classList.contains('personal');
   const draft=id=>(browserJournal?.name||'')+'mw-insight-'+id;
+  // If the tab's storage is full, retain the edit in this page until it can be saved.
+  const memoryDrafts=new Map();
   let work,source,back,filter,delay,writing,failed,recovered,collision,other;
   const saveStates={
     empty:['PenNib','保存牌意','正逆位分开保存'],
@@ -25,12 +27,13 @@ const Personal=(()=>{
     </button>`;
   }
   function open({id,r},fromDetail){
-    back=fromDetail;filter='all';collision=failed=recovered=false;
+    back=fromDetail;writing=null;filter='all';collision=failed=recovered=false;
     const target=address(id,r);
     source=insights[target];
     work={id:target,rev:0,summary:'',keywords:'',...source};
     try{
-      const copy=JSON.parse(sessionStorage.getItem(draft(target)));
+      const key=draft(target);
+      const copy=memoryDrafts.has(key)?memoryDrafts.get(key):JSON.parse(sessionStorage.getItem(key));
       if(copy?.id===target&&!equals(copy,source)){
         SyncStore.normalize('insights/'+target,copy);
         work=copy;recovered=true;
@@ -85,22 +88,33 @@ const Personal=(()=>{
     CloudUI.updateBadge();
   }
   function keep(){
+    const key=draft(work.id);
     try{
-      if(modified())sessionStorage.setItem(draft(work.id),JSON.stringify(work));
-      else sessionStorage.removeItem(draft(work.id));
-    }catch{}
+      if(modified())sessionStorage.setItem(key,JSON.stringify(work));
+      else sessionStorage.removeItem(key);
+      memoryDrafts.delete(key);
+      return true;
+    }catch{
+      memoryDrafts.set(key,modified()?{...work}:null);
+      return false;
+    }
   }
   async function saveNote(){
     clearTimeout(delay);
     if(!active())return true;
-    if(writing){if(!await writing)return false;return saveNote()}
+    // A slow write may finish after the user has closed or reopened the editor.
+    const note=work;
+    const current=()=>active()&&work===note;
+    if(writing){if(!await writing||!current())return false;return saveNote()}
     if(collision)return false;
     if(!modified())return true;
     const edit={...work};
     failed=recovered=false;
     writing=api('insights/'+edit.id,'PUT',edit).then(row=>{
+      if(!current())return false;
       source=insights[edit.id]=row;work.rev=row.rev;editSeq++;keep();return true;
     }).catch(e=>{
+      if(!current())return false;
       if(e.status===409){
         other=e.current;
         if(equals(edit,other)){
@@ -110,21 +124,23 @@ const Personal=(()=>{
         const block=$('#note-conflict');
         block.hidden=false;
         block.innerHTML=`<h3>另一端已更新</h3><p>${esc(other?[other.keywords,other.summary].join('\n'):'已删除')}</p>
-          <div class="actions">${btn('personal-other','','采用已存版本','secondary')}${btn('personal-mine','','保留当前编辑','secondary')}</div>`;
+          <div class="actions">${btn('personal-other','','采用已存版本','secondary')}${btn('personal-mine','','保留当前编辑','secondary')}</div>
+          <p class="muted">也可以点右上角关闭，草稿会保留在当前标签页。</p>`;
         block.scrollIntoView({block:'nearest'});
       }else failed=true;
       return false;
-    }).finally(()=>{writing=null;statusNote()});
+    }).finally(()=>{if(current()){writing=null;statusNote()}});
     statusNote();
     const ok=await writing;
-    return ok&&(!modified()||saveNote());
+    return ok&&current()&&(!modified()||saveNote());
   }
   async function act(b){
     if(!active())return;
     const {do:action,key,rev}=b.dataset;
     if(action==='personal-save')return saveNote();
     if(action==='personal-side'){
-      if(await saveNote())open({id:work.id.slice(0,3),r:!!+rev},back);
+      const note=work;
+      if(await saveNote()&&active()&&work===note)open({id:work.id.slice(0,3),r:!!+rev},back);
     }else if(action==='personal-filter'){
       filter=key;examples();$('[data-key="'+key+'"]',$('#note-examples')).focus({preventScroll:true});
     }else if(collision){
@@ -142,8 +158,17 @@ const Personal=(()=>{
     }
   }
   async function dismiss(){
-    if(!await saveNote())return;
+    const note=work,hadConflict=collision;
+    // Show a newly discovered conflict once. Closing it must not choose either version.
+    const saved=!hadConflict&&await Promise.race([
+      saveNote(),new Promise(resolve=>setTimeout(()=>resolve(false),1500))
+    ]);
+    if(!active()||work!==note||(collision&&!hadConflict))return;
+    const retained=saved||keep();
+    clearTimeout(delay);
     if(back)showDetail(inspect.id,inspect.r);else close();
+    if(!saved)memo(retained?'草稿已保留在当前标签页，重新打开这张牌即可继续编辑。':
+      '浏览器无法保存草稿，已暂存在本页。请重新打开牌意并保存，刷新或关闭网页会丢失草稿。',6000);
   }
   document.addEventListener('input',({target})=>{
     if(!active()||!target.matches('#my-summary,#my-keywords'))return;

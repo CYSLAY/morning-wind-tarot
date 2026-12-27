@@ -159,20 +159,20 @@ const Recap=(()=>{
   }
   function drill(b){
     const {label,rows}=targets.get(b.dataset.metric);
-    source=b;scroll=modal.scrollTop;
+    source=b;scroll=$('.modal-scroll',modal).scrollTop;
     $('#recap-summary').hidden=$('.recap-nav').hidden=true;
     $('.recap-back').hidden=$('#recap-detail').hidden=false;
     $('#recap-detail').innerHTML=`<p>${monthName.format(dateOf(period+'-01'))}</p>
       <h3 id="recap-label" aria-live="polite">${esc(label)}<small>${rows.length} 天</small></h3>
       ${recordList(rows)}`;
-    modal.scrollTop=0;
+    $('.modal-scroll',modal).scrollTop=0;
     $('.recap-back').focus({preventScroll:true});
   }
   function back(){
     $('#recap-summary').hidden=$('.recap-nav').hidden=false;
     $('.recap-back').hidden=$('#recap-detail').hidden=true;
     $('#recap-detail').replaceChildren();
-    modal.scrollTop=scroll;
+    $('.modal-scroll',modal).scrollTop=scroll;
     source.focus({preventScroll:true});
   }
   function act(b){

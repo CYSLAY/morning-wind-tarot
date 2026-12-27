@@ -463,6 +463,7 @@ const Spreads = (() => {
     }catch(e){
       if(e.status!==409)throw e;
       if(e.current)templates[id]=e.current;else delete templates[id];
+      if(!button.isConnected)return;
       if(drop)return layouts();
       design.id=uid();design.rev=0;memo('模板已在别处改动。再次保存会另建一份。');
     }finally{button.disabled=false}
@@ -529,7 +530,7 @@ const Spreads = (() => {
         break;
       }
       case 'sp-design':load(fresh());builder();break;
-      case 'sp-layout':if(await flush())layouts();break;
+      case 'sp-layout':if(await flush()&&b.isConnected)layouts();break;
       case 'sp-use':use(templates[id]||presets[+id],instant);break;
       case 'sp-switch':{
         const draft=fresh(design);draft.question=work.question;draft.querent=querent(work);

@@ -42,6 +42,7 @@ const Cloud = (() => {
   }
   async function init(){
     if(!configured)return;
+    const revision=modalRevision;
     const here=new URL(location.href),code=here.searchParams.get('code');
     const intent=sessionStorage.getItem(prefix+':return')||'';
     const callback=intent.replace(/^sync:/,'');
@@ -70,7 +71,7 @@ const Cloud = (() => {
       if(callback&&!code&&(here.searchParams.has('error')||here.hash.includes('error=')))error='GitHub 登录未完成。';
     }catch(e){enabled=enrolling=false;error=message(e);authorized=''}
     starting=false;changed();
-    if(callback&&document.querySelector('#nav button')&&!modal.open)settings();
+    if(callback&&revision===modalRevision&&document.querySelector('#nav button')&&!modal.open)settings();
     return authorized;
   }
   // Public Auth capability check. No session or diary data is sent.

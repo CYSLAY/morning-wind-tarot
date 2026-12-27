@@ -132,13 +132,19 @@ async function flush(){
   while(dirty())if(!await save())return false;
   return true;
 }
+// Invalidate pending dialog transitions on dismissal or replacement, even on reopen.
+let modalRevision=0;
 function close(){
+  modalRevision++;
   viewer=null;
   if(modal.open)modal.close();
   modal.innerHTML='';modal.className='';
 }
 function pop(title,body,cls='',focus){
+  modalRevision++;
   modal.className=cls;
+  // The picker, details and preview already keep scrolling below the header.
+  if(!modal.matches('.picker,.details,.zoom'))body=`<div class="modal-scroll">${body}</div>`;
   modal.innerHTML=`<div class="modal-top"><h2 id="dialogTitle">${title}</h2>${btn('close','X','','round','关闭')}</div>${body}`;
   if(!modal.open)modal.showModal();
   modal.scrollTop=0;
@@ -604,7 +610,8 @@ function filterGrid(picking,group,clear){
   document.querySelectorAll('.filters button').forEach(b=>b.setAttribute('aria-pressed',groups[b.dataset.index]===state.group));
   grid(picking);$('#grid').scrollTop=0;
 }
-function dismiss(){
+async function dismiss(){
+  if(!modal.open)return;
   if(Personal.active())return Personal.dismiss();
   if(modal.classList.contains('zoom')&&modal.dataset.back==='yes'){
     const item=viewer.current();
@@ -622,6 +629,7 @@ async function act(b,instant=false){
   rollDate();
   if(day!==previous&&!b.isConnected&&(hadCard||entry.card))return;
   const {do:action,id,index,rev}=b.dataset;
+  const revision=modalRevision;
   const picking=modal.classList.contains('picker');
   if(action.startsWith('personal-'))return Personal.act(b);
   if(action.startsWith('recap-'))return Recap.act(b);
@@ -629,7 +637,6 @@ async function act(b,instant=false){
   if(action.startsWith('sp-'))return Spreads.act(b,instant);
   if(action.startsWith('cloud-'))return CloudUI.act(b);
   switch(action){
-    case 'close':dismiss();break;
     case 'save':await save(true);break;
     case 'day':case 'today':
       if(view==='day'&&dayDetails&&!fixedDate)await backToCard();
@@ -666,7 +673,7 @@ async function act(b,instant=false){
       b.lastChild.textContent=entry.pinned?'已收为代表记录':'收为代表记录';
       changed(false);await save();break;
     case 'personalHistory':case 'personal':
-      if(await flush()){
+      if(await flush()&&revision===modalRevision){
         Personal.open(modal.open?inspect:{id:entry.card,r:entry.reversed},modal.open);
         if(action==='personalHistory')$('#note-examples').scrollIntoView({block:'start'});
       }break;
@@ -700,14 +707,14 @@ async function act(b,instant=false){
     case 'zoomPrev':viewer.move(-1);break;
     case 'zoomNext':viewer.move(1);break;
     case 'phone':
-      if(local){const data=await api('state');phoneUrl=data.phoneUrl;await phone()}break;
+      if(local){const data=await api('state');phoneUrl=data.phoneUrl;if(revision===modalRevision)await phone()}break;
     case 'share':case 'shareOff':
       b.disabled=true;
-      try{phoneUrl=(await api('lan','POST',{enabled:action==='share'})).phoneUrl;await phone();if(!phoneUrl)memo('手机连接已关闭')}
+      try{phoneUrl=(await api('lan','POST',{enabled:action==='share'})).phoneUrl;if(revision!==modalRevision)return;await phone();if(!phoneUrl)memo('手机连接已关闭')}
       finally{b.disabled=false}
       break;
     case 'copyUrl':await copyUrl();break;
-    case 'recoverDay':case 'syncSettings':case 'settings':if(await flush()&&await Spreads.flush())settings();break;
+    case 'recoverDay':case 'syncSettings':case 'settings':if(await flush()&&await Spreads.flush()&&revision===modalRevision)settings();break;
     case 'dark':case 'light':theme(action);settings();break;
     case 'export':await exportDiary();break;
     case 'extras':
@@ -735,11 +742,20 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-do]');
   if(b && !b.disabled)act(b,e.isTrusted&&e.detail===0).catch(err=>{console.error(err);memo(err.message,4500)});
 });
-modal.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+function requestDismiss(){
+  dismiss().catch(err=>{console.error(err);memo('暂时无法关闭，请重试',4500)});
+}
+modal.addEventListener('cancel',e=>{e.preventDefault();requestDismiss()});
 modal.addEventListener('click',e=>{
+  // Close stays available even while the page underneath is busy.
+  if(e.target.closest('[data-do="close"]')){
+    e.stopPropagation();
+    requestDismiss();
+    return;
+  }
   if(e.target!==modal)return;
   const r=modal.getBoundingClientRect();
-  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)requestDismiss();
 });
 document.addEventListener('compositionstart',()=>composing=true);
 document.addEventListener('compositionend',e=>{composing=false;if(e.target.matches('#events,#reflection,#morning'))changed()});

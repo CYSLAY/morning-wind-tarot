@@ -81,15 +81,18 @@ const CloudUI=(()=>{
     pop('核对两端的记录','<p>'+esc(summary(selected.l))+'</p>'+preview(selected.l,'本机')+preview(selected.r,'云端')+
       '<p class="muted">另一份会保留在历史备份中。</p><div class="actions">'+button('local','保留本机')+button('remote','采用云端','primary')+'</div>','cloud-log');
   }
-  async function historyList(){
-    if(!await Cloud.sync())return settings();
+  async function historyList(isCurrent){
+    const synced=await Cloud.sync();
+    if(!isCurrent())return;
+    if(!synced)return settings();
     const rows=Cloud.rows().sort((a,b)=>b.at.localeCompare(a.at));
     const row=item=>button('versions','<span>'+esc(summary(item))+'<small>'+esc(date(item.at))+(item.value?'':' · 已删除')+'</small></span>'+icon('CaretRight',18),'cloud-row','','data-key="'+item.key+'"');
     pop('历史备份',back()+(rows.length?rows.map(row).join(''):'<p>还没有云端记录。</p>'),'cloud-log');
   }
-  async function showVersions(key){
+  async function showVersions(key,isCurrent){
     const items=await Cloud.versions(key);
     const prior=await SyncStore.backup(),copies=await SyncStore.archived();
+    if(!isCurrent())return;
     expected=items[0].rev;
     versions=[...items,...[...copies,...prior?.rows||[]].filter(v=>v.key===key).map(v=>({...v,local:true}))];
     const html=versions.map((item,index)=>{
@@ -100,6 +103,8 @@ const CloudUI=(()=>{
     pop('记录版本',button('history','返回历史备份','cloud-link','CaretLeft')+html.join(''),'cloud-log');
   }
   async function act(b){
+    const revision=modalRevision;
+    const isCurrent=()=>modal.open&&revision===modalRevision;
     b.disabled=true;
     try{
       switch(b.dataset.do){
@@ -112,24 +117,24 @@ const CloudUI=(()=>{
         case 'cloud-return':close();break;
         case 'cloud-check':await Cloud.checkLogin();break;
         case 'cloud-login':await Cloud.login();break;
-        case 'cloud-logout':await Cloud.logout();settings();break;
+        case 'cloud-logout':await Cloud.logout();if(isCurrent())settings();break;
         case 'cloud-enable':await Cloud.sync(true);break;
         case 'cloud-sync':await Cloud.sync();break;
         case 'cloud-toggle':Cloud.toggle();break;
         case 'cloud-review':review();break;
         case 'cloud-back':settings();break;
         case 'cloud-local':case 'cloud-remote':
-          await Cloud.resolve(selected,b.dataset.do==='cloud-local');review();break;
-        case 'cloud-history':await historyList();break;
-        case 'cloud-versions':await showVersions(b.dataset.key);break;
+          await Cloud.resolve(selected,b.dataset.do==='cloud-local');if(isCurrent())review();break;
+        case 'cloud-history':await historyList(isCurrent);break;
+        case 'cloud-versions':await showVersions(b.dataset.key,isCurrent);break;
         case 'cloud-restore':
           chosen=versions[+b.dataset.index];
           pop('恢复这份记录？',preview(chosen,summary(chosen))+'<p class="muted">恢复后会同步到其他设备，原版本仍会保留。</p><div class="actions">'+button('back','取消')+button('apply','确认恢复','primary')+'</div>','cloud-log');
           break;
         case 'cloud-apply':
-          await Cloud.restore(chosen,expected);settings();memo('已恢复所选版本');break;
+          await Cloud.restore(chosen,expected);if(isCurrent())settings();memo('已恢复所选版本');break;
       }
-    }catch(e){memo(e.safe?e.message:'暂时无法完成，请检查连接后重试。')}
+    }catch(e){if(isCurrent())memo(e.safe?e.message:'暂时无法完成，请检查连接后重试。')}
     finally{b.disabled=false}
   }
   return {panel,act,update,updateBadge};

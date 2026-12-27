@@ -101,7 +101,7 @@
  .day-compact .intro{padding-left:62px}
  .desk.day-compact .stage{width:48px;--cw:48px;top:87px}
  .day-compact .intro.long .orientation .glyph{display:none}
- .personal{padding:19px}
+ .personal{--dialog-pad:19px}
  .personal .writing label{font-size:16px;gap:5px}
  .personal .note-filters{gap:6px}
  .note-filters button{padding-inline:9px}
