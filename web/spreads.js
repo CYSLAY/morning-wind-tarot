@@ -168,25 +168,26 @@ const Spreads = (() => {
     const item=work.cards[j],covered=down(j),label=p.label,face=item&&card[item.card];
     const celtic=!listView&&dim.celtic;
     const tags=item&&listView?meaning(item.card,item.reversed)?.tags:null;
-    const action=item?face.title+' '+pos(item.reversed):covered?'点击翻开':manual?'选择实体牌':'为所有空位发牌';
+    const waiting=!item&&!covered&&!manual;
+    const action=item?face.title+' '+pos(item.reversed):covered?'点击翻开':manual?'选择实体牌':'待抽卡';
     const place=listView?'':`style="grid-column:${celtic&&p.x===4?6:p.x-dim.left+1};grid-row:${p.y-dim.top+1}"`;
     return `<button class="sp-slot${item?' is-up':covered?' is-down':''}${celtic&&j<6?' sp-cross':''}${celtic&&(j===2||j===3)?' sp-center-pair':''}" data-do="sp-slot" data-index="${j}" aria-label="${esc(`${j+1} ${label}，${action}`)}"
-      ${place}>
+      ${place} ${waiting?'disabled':''}>
       <span class="sp-card" style="${Sky.color(item?.card)}">${item?art(item.card,item.reversed,false,true):covered?Pack.back():icon(manual?'Plus':'StarFour',18)}</span>
       <span class="sp-position" title="${esc(label)}"><b>${j+1}</b>${esc(label)}</span>
       ${item?`<span class="sp-name">${face.title}<span> · ${pos(item.reversed)}</span></span><span class="sp-orient ${item.reversed?'down':''}">${item.reversed?'逆':'正'}</span>`:
         listView?`<span class="sp-name">${action}</span>`:''}
       ${tags?.length?`<span class="sp-tags">${esc(tags.join(' · '))}</span>`:''}
-      ${listView?icon('CaretRight',18):''}</button>`;
+      ${listView&&!waiting?icon('CaretRight',18):''}</button>`;
   }
-  const dealPrompt=()=> (shuffled.length?'已洗牌 · ':'')+'将发出 '+work.cards.length+' 张牌，牌背朝上';
+  const dealPrompt=()=> (shuffled.length?'已洗牌':'点牌堆可洗牌')+' · 抽卡后发出 '+work.cards.length+' 张牌';
   function stock(){
     return `<div class="sp-stock">
-      <div class="sp-stack">${Pack.stack('为整个牌阵发牌','sp-deck')}</div>
+      <div class="sp-stack">${Pack.stack('点击牌堆洗牌','sp-deck')}</div>
       <p role="status" id="sp-draw-prompt">${dealPrompt()}</p>
       <div class="sp-cut">
         ${btn('sp-shuffle','ArrowsLeftRight','洗牌','secondary')}
-        ${btn('sp-next','Sparkle','抽牌','sp-next')}
+        ${btn('sp-next','Sparkle','抽卡','sp-next')}
       </div>
     </div>`;
   }
@@ -244,7 +245,7 @@ const Spreads = (() => {
       <div class="sp-below${stacked?' sp-prelude':next!==undefined&&(compact||listView||dim.h>1)?' sp-pin':''}">
         ${stacked?'':next===undefined?`<span class="sp-hint">${waiting?'还有 '+waiting+' 张待翻开':'点牌面查看牌意或调整正逆位'}</span>`:
           manual?btn('sp-next','Cards',`<span>选第 ${next+1} 张 · ${esc(layout.positions[next].label)}</span>`,'sp-next'):
-          btn('sp-next','',miniPack()+'发出'+(n||waiting?'剩余':'')+' '+empty.length+' 张牌','sp-next')}
+          btn('sp-next','',miniPack()+'抽卡 · '+empty.length+' 张','sp-next')}
         ${canAdd()?btn('sp-add','',miniPack()+'补牌'+icon('Plus',15),'sp-add','补牌'):''}
         ${btn('sp-write','Feather',work.notes.trim()?'查看解读':'写解读','sp-write')}
       </div>`;
@@ -648,8 +649,8 @@ const Spreads = (() => {
         notes.scrollIntoView({block:'start'});
         break;
       }
-      case 'sp-shuffle':await shuffle(instant);break;
-      case 'sp-deck':case 'sp-next':{
+      case 'sp-deck':case 'sp-shuffle':await shuffle(instant);break;
+      case 'sp-next':{
         const next=vacancies()[0];
         if(next===undefined||mixing?.isConnected)return;
         if(manual)pick(next);
@@ -663,7 +664,6 @@ const Spreads = (() => {
         if(work.cards[j])inspectSlot(j);
         else if(down(j))await flip(j,instant);
         else if(manual)pick(j);
-        else await deal(instant);
         break;
       }
       case 'sp-orient':{

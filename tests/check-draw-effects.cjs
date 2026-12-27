@@ -84,9 +84,13 @@ async function check(browser,mobile){
     await tap('#nav [data-do="spreads"]');
     await click('sp-new');await progress(0);
     assert.equal(await p.locator('.sp-slot').count(),0);
-    await click('sp-shuffle');
+    await click('sp-deck');
     await p.waitForSelector('.sp-stack .is-mixing');
+    assert.equal(await p.locator('.sp-stock button:disabled').count(),3);
+    await p.evaluate(()=>document.querySelectorAll('.sp-stock button').forEach(b=>b.click()));
     await p.waitForFunction(()=>document.querySelector('#sp-draw-prompt')?.textContent.includes('已洗牌'));
+    assert.equal(await p.locator('.sp-slot').count(),0);
+    assert.equal(await p.locator('.sp-stock button:enabled').count(),3);
     await progress(0);
     await tap(next);
     await p.waitForFunction(()=>document.querySelectorAll('.sp-slot.is-down').length===3);

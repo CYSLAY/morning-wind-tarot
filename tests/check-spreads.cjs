@@ -47,8 +47,12 @@ async function deal({p,click,width}){
   const records=()=>p.evaluate(async()=>Object.values((await api('state')).spreads));
   const first=async()=>(await records())[0];
   const up=()=>p.locator('.sp-slot.is-up').count();
-  await click('sp-shuffle');await wait();
+  await click('sp-deck');await wait();
+  assert.match(await p.innerText('#sp-draw-prompt'),/已洗牌/);
+  assert.equal(await p.locator('.sp-slot').count(),0);
+  await click('sp-deck');await click('sp-shuffle');await wait();
   assert.deepEqual(await records(),[],'shuffling reserves no reading until dealt');
+  assert.equal((await p.innerText('[data-do=sp-next]')).trim(),'抽卡');
   await click('sp-next');await wait();
   const dealt=await first();
   assert.equal(dealt.rev,1,'one write for the entire spread');
@@ -136,7 +140,9 @@ async function flows({p,click,width}){
     document.querySelector('.sp-slot[data-index="1"]')?.click();
   });
   await rapid();await wait();
-  assert.equal(await filled(),0,'dealing from an empty list slot must not reveal it');
+  assert.equal(await p.locator('.sp-slot:disabled').count(),3,'empty list positions cannot deal cards');
+  assert.equal(await p.locator('.sp-slot.is-down,.sp-slot.is-up').count(),0);
+  await click('sp-next');await wait();
   await covered(p,[0,1,2]);
   await rapid();
   await wait();
@@ -157,7 +163,8 @@ async function flows({p,click,width}){
   await p.fill('#findCard','逆位'+tarot);
   await click('confirm');await wait();
   assert.equal(await filled(),2);
-  await click('sp-mode',0);await click('sp-slot',1);await wait();
+  await click('sp-mode',0);assert.ok(await slots().nth(1).isDisabled());
+  await click('sp-next');await wait();
   await covered(p,[1]);assert.equal(await filled(),2);
   await click('sp-slot',1);await wait();
   let read=Object.values((await state()).spreads)[0];
@@ -204,7 +211,7 @@ async function flows({p,click,width}){
   await click('sp-store');await p.waitForSelector('.sp-title:has-text("晴雨")');
   await click('sp-view');assert.equal(await slots().count(),4);
   await p.fill('#sp-time','2026-12-18T09:52');
-  await p.fill('#sp-question','自建测试');await click('sp-slot',1);await wait();
+  await p.fill('#sp-question','自建测试');await click('sp-next');await wait();
   await covered(p,[0,1,2,3]);await click('sp-slot',1);await wait();
   await click('sp-new');await click('sp-layout');await click('sp-edit');await click('sp-drop');await click('sp-do-drop');
   await back();await click('sp-history');
@@ -246,7 +253,7 @@ async function flows({p,click,width}){
   await click('confirm');await wait();
   assert.equal(await slots().first().locator('.sp-name').innerText(),'星币骑士 · 逆位');
   await click('sp-mode',0);
-  await click('sp-slot',3);await wait();
+  await click('sp-next');await wait();
   await covered(p,[1,2,3,4,5,6,7,8,9]);
   for(let j=1;j<10;j++){await click('sp-slot',j);await wait();assert.equal(await filled(),j+1)}
   const latest=Object.values((await state()).spreads).find(v=>v.cards.length===10);
@@ -258,7 +265,7 @@ async function flows({p,click,width}){
   assert.deepEqual((await state()).spreads[latest.id],latest);
   await click('sp-slot',0);await click('sp-clear');await click('sp-confirm-clear');await wait();
   assert.deepEqual((await state()).spreads[latest.id].cards,[null,...latest.cards.slice(1)]);
-  await click('sp-slot',0);await wait();await covered(p,[0]);
+  await click('sp-next');await wait();await covered(p,[0]);
   await click('sp-slot',0);await wait();assert.equal(await filled(),10);
   const full=(await state()).spreads[latest.id];
   await click('sp-view');assert.equal(await p.locator('.sp-celtic .sp-slot').count(),10);
@@ -513,7 +520,7 @@ async function migration({p,c,click,width}){
   assert.equal(await last.textContent(),'15'+label);
   assert.equal(await last.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),true);
   const wait=()=>p.waitForFunction(()=>!turning&&!Spreads.pending());
-  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-slot',0);await wait();
+  await p.emulateMedia({reducedMotion:'reduce'});await click('sp-next');await wait();
   await covered(p,Array.from({length:15},(_,i)=>i));
   await click('sp-slot',0);await wait();
   await p.reload();await p.locator('.sp-entry').filter({hasText:'十五星'}).click();await p.waitForSelector('.sp-slot.is-up');
@@ -615,8 +622,9 @@ async function clarifiers({p,click,width}){
   assert.equal(await p.locator('.sp-stock .mw-pack').count(),1);
   assert.equal(await p.locator('.sp-slot').count(),0);
   await click('sp-shuffle');await click('sp-shuffle');
-  assert.deepEqual(await rows(),[]);
   await click('sp-deck');await wait();
+  assert.deepEqual(await rows(),[]);
+  await click('sp-next');await wait();
   await covered(p,[0,1,2]);
   const dealt=await first();
   await click('sp-slot',0);await wait();
