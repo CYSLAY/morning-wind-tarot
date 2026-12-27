@@ -1,3 +1,8 @@
+/* The login status can expand after opening. Keep the X at the same height. */
+.settings[open]:has(#cloud-panel){
+  --cloud-height:min(90dvh,52rem);
+  max-height:var(--cloud-height);margin-top:calc((100dvh - var(--cloud-height)) / 2)
+}
 #cloud-panel{padding:19px 0 21px;border-block:1px solid var(--rule);margin-bottom:20px}
 #cloud-panel h3,.cloud-controls,.cloud-row{display:flex;align-items:center;gap:9px}
 #cloud-panel .glyph,.cloud-link,.cloud-log small{color:var(--gold)}

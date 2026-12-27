@@ -47,7 +47,21 @@ async function check(browser,mobile){
       if(back)await p.waitForSelector('#modal.'+back+'[open]');
       else await hidden();
     }
-    await tap('[data-do=settings]');await closeAfterScroll('settings');
+    await tap('[data-do=settings]');
+    // Simulate login availability arriving while a finger is over the X.
+    const loginDelta=await p.evaluate(()=>{
+      const panel=document.querySelector('#cloud-panel');
+      const button=modal.querySelector('.modal-top [data-do=close]');
+      const before=button.getBoundingClientRect().top;
+      const status=Cloud.status;
+      Cloud.status=()=>({...status(),configured:true,github:true});
+      window.dispatchEvent(new Event('mw-status'));
+      const after=button.getBoundingClientRect().top;
+      Cloud.status=status;
+      return {moved:Math.abs(after-before),expanded:!!panel.querySelector('[data-do=cloud-login]')};
+    });
+    assert.ok(loginDelta.expanded&&loginDelta.moved<1,JSON.stringify(loginDelta));
+    await closeAfterScroll('settings');
     await tap('[data-do=choose]');await closeAfterScroll('picker');
     await tap('#nav [data-do=history]');await tap('.recap-open');await closeAfterScroll('recap');
     await tap('#nav [data-do=spreads]');await tapFirst('[data-do=sp-new]');
